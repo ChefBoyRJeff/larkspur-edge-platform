@@ -15,6 +15,7 @@ Each record explains one decision: the context, what was decided, the alternativ
 | [0009](0009-offline-first-sync.md) | Transactional outbox and a sync worker sending to Azure Storage Queue, at least once, with a send-only credential | 11-26-2026 |
 | [0010](0010-high-availability.md) | Three k3s servers with embedded etcd, kube-vip for the API address, two database instances, and every failover component on two nodes | 11-27-2026 |
 | [0011](0011-site-dns.md) | Pi-hole on lark-dns-01 for the site's names, reached from the admin PC through an NRPT rule | 11-27-2026 |
+| [0012](0012-active-directory.md) | Active Directory: Windows Server 2025 evaluation with Hyper-V on lark-hv01, domain controller VM lark-dc01 for ad.larkspur.home.arpa, DNS forwarded both ways with Pi-hole | 11-28-2026 |
 
 Later changes that came out of the Operations drills (Argo CD retries with the latest commit, the image tag check in CI, two Alertmanagers, Traefik retries) are recorded in `docs/plan.md`, "Decisions", and in the runbooks they affect. The Phase 2 node-loss drills are recorded in ADR-0010.
 
