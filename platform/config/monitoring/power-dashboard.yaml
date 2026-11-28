@@ -1,0 +1,275 @@
+# Grafana dashboard "Site power (Pi 5)". Readings come from the pi_power Ansible role through
+# node-exporter's textfile collector. Edit the JSON here, not in Grafana: Grafana's data is not kept.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: power-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  site-power.json: |
+    {
+      "uid": "site-power",
+      "title": "Site power (Pi 5)",
+      "tags": [
+        "larkspur",
+        "power"
+      ],
+      "timezone": "browser",
+      "editable": true,
+      "refresh": "30s",
+      "time": {
+        "from": "now-24h",
+        "to": "now"
+      },
+      "schemaVersion": 39,
+      "version": 1,
+      "panels": [
+        {
+          "type": "stat",
+          "id": 1,
+          "title": "Now (measured rails)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Sum of current x voltage on the rails the Pi 5 power chip measures. Not the whole board: USB devices, the SD card and power-supply losses are not included, and the Pi 4s and the switch have no sensor.",
+          "gridPos": {
+            "h": 6,
+            "w": 8,
+            "x": 0,
+            "y": 0
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watt",
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "none",
+            "textMode": "value_and_name"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rpi_pmic_power_watts * on(instance) group_left(nodename) node_uname_info",
+              "legendFormat": "{{nodename}}"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 2,
+          "title": "Energy, last 24 h",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Average watts over 24 hours x 24 h, in watt-hours.",
+          "gridPos": {
+            "h": 6,
+            "w": 8,
+            "x": 8,
+            "y": 0
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watth",
+              "decimals": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "none",
+            "textMode": "value_and_name"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(avg_over_time(rpi_pmic_power_watts[24h]) * 24) * on(instance) group_left(nodename) node_uname_info",
+              "legendFormat": "{{nodename}}"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 3,
+          "title": "Power chip read",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "1 when the last read worked. No value means the timer or node-exporter is not delivering the file.",
+          "gridPos": {
+            "h": 6,
+            "w": 8,
+            "x": 16,
+            "y": 0
+          },
+          "fieldConfig": {
+            "defaults": {
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "Failed"
+                    },
+                    "1": {
+                      "text": "OK"
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "none",
+            "textMode": "value_and_name"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rpi_pmic_read_success * on(instance) group_left(nodename) node_uname_info",
+              "legendFormat": "{{nodename}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 4,
+          "title": "Power (measured rails)",
+          "description": "Rises with CPU load; compare with CPU use on the node.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watt",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rpi_pmic_power_watts * on(instance) group_left(nodename) node_uname_info",
+              "legendFormat": "{{nodename}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 5,
+          "title": "CPU core current (VDD_CORE)",
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "amp",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rpi_pmic_current_amperes{rail=\"VDD_CORE\"} * on(instance) group_left(nodename) node_uname_info",
+              "legendFormat": "{{nodename}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 6,
+          "title": "Supply voltage (EXT5V)",
+          "description": "The 5 V input from the power supply. A Pi 5 wants about 5.1 V; well below 4.8 V means the supply or cable is too weak.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 14
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "volt",
+              "min": 4.5
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rpi_pmic_voltage_volts{rail=\"EXT5V\"} * on(instance) group_left(nodename) node_uname_info",
+              "legendFormat": "{{nodename}}"
+            }
+          ]
+        }
+      ]
+    }
