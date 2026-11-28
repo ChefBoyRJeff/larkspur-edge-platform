@@ -1,0 +1,4 @@
+# Power readings from the Raspberry Pi 5 power chip (PMIC), for node-exporter's textfile collector.
+# Pi 4s have no such chip; the role does nothing on them.
+pi_power_textfile_dir: /var/lib/node_exporter/textfile
+pi_power_interval: 30s

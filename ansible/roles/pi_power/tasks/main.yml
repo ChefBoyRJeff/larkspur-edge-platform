@@ -1,0 +1,44 @@
+# On every node: node-exporter reads this directory everywhere, and a missing one is a scrape
+# error (alert NodeTextFileCollectorScrapeError). Only Pi 5s write a file into it.
+- name: Textfile directory present
+  ansible.builtin.file:
+    path: "{{ pi_power_textfile_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Read the board model
+  ansible.builtin.slurp:
+    src: /proc/device-tree/model
+  register: pi_power_model
+
+- name: Power readings on Raspberry Pi 5 only
+  when: "'Raspberry Pi 5' in (pi_power_model.content | b64decode)"
+  block:
+    - name: Script installed
+      ansible.builtin.copy:
+        src: pi-power-metrics
+        dest: /usr/local/bin/pi-power-metrics
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Service and timer installed
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - pi-power-metrics.service
+        - pi-power-metrics.timer
+      notify: Restart pi-power-metrics timer
+
+    - name: Timer enabled and running
+      ansible.builtin.systemd_service:
+        name: pi-power-metrics.timer
+        enabled: true
+        state: started
+        daemon_reload: true

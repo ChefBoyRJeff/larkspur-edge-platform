@@ -1,0 +1,42 @@
+#!/bin/bash
+# Writes the Raspberry Pi 5 power chip's readings as Prometheus metrics for node-exporter's
+# textfile collector. Run by pi-power-metrics.timer; the file is replaced atomically.
+set -u
+dir=${1:?usage: pi-power-metrics <textfile directory>}
+out="$dir/pi_power.prom"
+tmp=$(mktemp "$dir/.pi_power.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+if readings=$(vcgencmd pmic_read_adc 2>/dev/null) && [ -n "$readings" ]; then
+  # Lines look like "VDD_CORE_A current(7)=1.84851000A" and "VDD_CORE_V volt(15)=0.84319820V".
+  # Plain POSIX awk: Debian's default awk is mawk, which has no capture groups.
+  awk '
+    $1 ~ /^[A-Z0-9_]+_[AV]$/ && $2 ~ /^(current|volt)\([0-9]+\)=[0-9.]+[AV]$/ {
+      rail = substr($1, 1, length($1) - 2)
+      value = substr($2, index($2, "=") + 1); value = substr(value, 1, length(value) - 1)
+      if (substr($1, length($1)) == "A") amps[rail] = value; else volts[rail] = value
+    }
+    END {
+      print "# HELP rpi_pmic_current_amperes Current on a power rail, from the Pi 5 power chip."
+      print "# TYPE rpi_pmic_current_amperes gauge"
+      for (r in amps) printf "rpi_pmic_current_amperes{rail=\"%s\"} %s\n", r, amps[r]
+      print "# HELP rpi_pmic_voltage_volts Voltage on a power rail, from the Pi 5 power chip."
+      print "# TYPE rpi_pmic_voltage_volts gauge"
+      for (r in volts) printf "rpi_pmic_voltage_volts{rail=\"%s\"} %s\n", r, volts[r]
+      # Rails with both a current and a voltage. Not the whole board: USB devices, the SD card
+      # and losses in the power supply are not measured.
+      total = 0
+      for (r in amps) if (r in volts) total += amps[r] * volts[r]
+      print "# HELP rpi_pmic_power_watts Sum of current times voltage over the measured rails."
+      print "# TYPE rpi_pmic_power_watts gauge"
+      printf "rpi_pmic_power_watts %.4f\n", total
+      print "# HELP rpi_pmic_read_success 1 if the power chip was read, 0 if not."
+      print "# TYPE rpi_pmic_read_success gauge"
+      print "rpi_pmic_read_success " (length(amps) > 0 ? 1 : 0)
+    }' <<<"$readings" >"$tmp"
+else
+  printf '%s\n' '# HELP rpi_pmic_read_success 1 if the power chip was read, 0 if not.' \
+    '# TYPE rpi_pmic_read_success gauge' 'rpi_pmic_read_success 0' >"$tmp"
+fi
+chmod 0644 "$tmp"
+mv -f "$tmp" "$out"
