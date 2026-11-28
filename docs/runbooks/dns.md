@@ -44,4 +44,4 @@ When it answers 192.168.1.50, back up `C:\Windows\System32\drivers\etc\hosts` an
 ## Limits
 - One DNS server. If lark-dns-01 is down, the site's names stop resolving on the PC (internet names still work through the gateway); the sites themselves keep running.
 - Not monitored by Prometheus yet, and not patched by `patch.yml` (patch it with `sudo apt update && sudo apt full-upgrade` and `sudo pihole -up`).
-- The Active Directory domain (Phase 2, Module 2) will need a conditional forwarder from Pi-hole to the domain controller.
+- **Active Directory domain:** Pi-hole forwards `ad.larkspur.home.arpa` to the domain controller `lark-dc01` (192.168.1.52) with one dnsmasq line (`misc.dnsmasq_lines` in the role defaults); the domain controller forwards everything else back to Pi-hole. Each run checks `lark-dc01.ad.larkspur.home.arpa` as well as `track.larkspur.home.arpa`.

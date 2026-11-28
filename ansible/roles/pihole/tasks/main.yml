@@ -58,15 +58,27 @@
   loop_control:
     label: "{{ item.key }}"
   register: pihole_setting
-  # FTL applies a setting set through its CLI at once; no restart needed.
+  # FTL applies most settings set through its CLI at once; restart it after a change to the extra
+  # dnsmasq lines so they are certainly loaded (next task; a few seconds without DNS).
   changed_when: pihole_setting.stdout == 'updated'
 
-- name: Local name resolves through Pi-hole
-  ansible.builtin.command: dig +short @127.0.0.1 {{ pihole_check_name }}
+- name: Pi-hole restarted after a dnsmasq_lines change
+  ansible.builtin.systemd_service:
+    name: pihole-FTL
+    state: restarted
+  when: >-
+    pihole_setting.results | selectattr('item.key', 'equalto', 'misc.dnsmasq_lines')
+    | selectattr('changed') | list | length > 0
+
+- name: Names resolve through Pi-hole
+  ansible.builtin.command: dig +short @127.0.0.1 {{ item.key }}
+  loop: "{{ pihole_checks | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
   register: pihole_dig
   changed_when: false
-  failed_when: pihole_dig.stdout.strip() != pihole_check_address
+  failed_when: pihole_dig.stdout.strip() != item.value
   retries: 5
   delay: 3
-  until: pihole_dig.stdout.strip() == pihole_check_address
+  until: pihole_dig.stdout.strip() == item.value
   when: not ansible_check_mode
