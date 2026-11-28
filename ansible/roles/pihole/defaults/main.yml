@@ -19,6 +19,13 @@ pihole_settings:
     - "192.168.1.202 lark-dns-01.larkspur.home.arpa"
   # Write the query database to the SD card hourly instead of every minute.
   database.DBinterval: 3600
-# Checked after every run: name -> expected address.
-pihole_check_name: track.larkspur.home.arpa
-pihole_check_address: 192.168.1.50
+  # The Active Directory domain is answered by its domain controller (lark-dc01 on lark-hv01);
+  # Pi-hole forwards just that domain there. The domain controller forwards everything else back
+  # to Pi-hole, so the two never loop (docs/runbooks/dns.md, ADR-0012).
+  misc.dnsmasq_lines:
+    - "server=/ad.larkspur.home.arpa/192.168.1.52"
+# Checked after every run: name -> expected address (a site name, and one only the domain
+# controller can answer).
+pihole_checks:
+  track.larkspur.home.arpa: 192.168.1.50
+  lark-dc01.ad.larkspur.home.arpa: 192.168.1.52
