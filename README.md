@@ -113,6 +113,9 @@ Pi-hole on lark-dns-01 answers for `larkspur.home.arpa` (the sites at 192.168.1.
 
 The two Pi 5s report their power use from the board's power chip (current and voltage per rail, every 30 s) to Prometheus; the Grafana dashboard "Site power (Pi 5)" shows watts, energy per day and the 5 V supply. It counts only the measured rails, so a wall meter reads more; the Pi 4s have no sensor. See [docs/runbooks/power.md](docs/runbooks/power.md).
 
+## Corporate IT (Active Directory)
+`lark-hv01` (a Dell 3620, 192.168.1.51) runs Windows Server 2025 with Hyper-V; its VM `lark-dc01` (192.168.1.52) is the domain controller and DNS server for `ad.larkspur.home.arpa`. Pi-hole forwards that domain to it, and it forwards everything else back to Pi-hole, so names resolve both ways; lark-hv01 is joined to the domain. Both run free 180-day evaluations (ending 05-27-2027). Design: [ADR-0012](docs/adr/0012-active-directory.md); build, checks and repairs: [docs/runbooks/active-directory.md](docs/runbooks/active-directory.md).
+
 ## Environments
 | Environment | URL | Namespace | Release (image tag) set in |
 |---|---|---|---|
@@ -148,6 +151,7 @@ Dashboards: https://grafana.larkspur.home.arpa (**Larkspur Track** shows the SLO
 | app/ | Larkspur Track (FastAPI, Jinja2, PostgreSQL) and its sync worker: uv project, source in src/larkspur_track/, tests in tests/ |
 | platform/ | GitOps manifests: bootstrap/ (root app), apps/ (Argo CD Applications), drills/ (restore, uplink-cut and node-loss drills, not synced), sample-data/ (sample users and shipments script, not synced), argocd/ (Argo CD Helm values), alertmanager/ (alert email template and sealing script), config/ (CA issuers, app namespaces and guardrails, databases and their monitoring, sealed sync credentials, Traefik settings, monitoring rules and dashboards, HTTPS test page) |
 | charts/ | Helm chart for Larkspur Track (web Deployment, sync worker, migration job, Service, Ingress, Certificate, network policies, ServiceMonitor and PodMonitor, alert rules) with per-environment values |
+| windows/ | Windows server scripts: lark-hv01/New-DcVm.ps1 (creates the domain controller VM) |
 | azure/ | Bicep and scripts for the Azure side: backup storage and sync queues, budgets, per-environment backup and sync credentials |
 | docs/ | Plan, [install guide](docs/install.md) (rebuild from blank SD cards), [architecture decision records](docs/adr/README.md), runbooks, [interview guide](docs/interview-guide.md), [release notes](docs/releases/v1.0.0.md), AI-use log |
 | .github/ | CI: pull request checks, multi-arch image builds to GHCR (amd64 + arm64), Dependabot |
