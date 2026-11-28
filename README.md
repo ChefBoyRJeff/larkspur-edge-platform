@@ -111,6 +111,8 @@ All three nodes are k3s servers with embedded etcd, so the cluster survives losi
 ## Site DNS
 Pi-hole on lark-dns-01 answers for `larkspur.home.arpa` (the sites at 192.168.1.50, each Pi at its own address) and forwards everything else to Quad9. The admin PC sends only those names to it through a Windows NRPT rule, so no hosts-file entries are needed. Ansible installs and configures it. Design: [ADR-0011](docs/adr/0011-site-dns.md); procedures: [docs/runbooks/dns.md](docs/runbooks/dns.md).
 
+The two Pi 5s report their power use from the board's power chip (current and voltage per rail, every 30 s) to Prometheus; the Grafana dashboard "Site power (Pi 5)" shows watts, energy per day and the 5 V supply. It counts only the measured rails, so a wall meter reads more; the Pi 4s have no sensor. See [docs/runbooks/power.md](docs/runbooks/power.md).
+
 ## Environments
 | Environment | URL | Namespace | Release (image tag) set in |
 |---|---|---|---|
@@ -142,7 +144,7 @@ Dashboards: https://grafana.larkspur.home.arpa (**Larkspur Track** shows the SLO
 ## Repository layout
 | Path | Contents |
 |---|---|
-| ansible/ | Node configuration: inventory, roles (common, k3s_server, k3s_agent, pihole), site.yml (configure), promote-to-server.yml, patch.yml (rolling OS updates) |
+| ansible/ | Node configuration: inventory, roles (common, k3s_server, k3s_agent, pihole, pi_power), site.yml (configure), promote-to-server.yml, patch.yml (rolling OS updates) |
 | app/ | Larkspur Track (FastAPI, Jinja2, PostgreSQL) and its sync worker: uv project, source in src/larkspur_track/, tests in tests/ |
 | platform/ | GitOps manifests: bootstrap/ (root app), apps/ (Argo CD Applications), drills/ (restore, uplink-cut and node-loss drills, not synced), sample-data/ (sample users and shipments script, not synced), argocd/ (Argo CD Helm values), alertmanager/ (alert email template and sealing script), config/ (CA issuers, app namespaces and guardrails, databases and their monitoring, sealed sync credentials, Traefik settings, monitoring rules and dashboards, HTTPS test page) |
 | charts/ | Helm chart for Larkspur Track (web Deployment, sync worker, migration job, Service, Ingress, Certificate, network policies, ServiceMonitor and PodMonitor, alert rules) with per-environment values |

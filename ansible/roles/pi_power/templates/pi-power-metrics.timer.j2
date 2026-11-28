@@ -1,0 +1,10 @@
+[Unit]
+Description=Read the Raspberry Pi 5 power chip every {{ pi_power_interval }}
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec={{ pi_power_interval }}
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

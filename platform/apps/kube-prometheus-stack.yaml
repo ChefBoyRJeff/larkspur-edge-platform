@@ -106,6 +106,12 @@ spec:
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
+          # The chart's two defaults, plus the textfile directory the pi_power Ansible role
+          # writes on each Pi 5 (Pi 5 power readings). The host's root is mounted at /host/root.
+          extraArgs:
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+            - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
+            - --collector.textfile.directory=/host/root/var/lib/node_exporter/textfile
   destination:
     server: https://kubernetes.default.svc
     namespace: monitoring

@@ -1,0 +1,12 @@
+[Unit]
+Description=Write Raspberry Pi 5 power readings for node-exporter
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pi-power-metrics {{ pi_power_textfile_dir }}
+# Reading the power chip needs /dev/vcio, so devices stay visible; everything else is read-only.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths={{ pi_power_textfile_dir }}
