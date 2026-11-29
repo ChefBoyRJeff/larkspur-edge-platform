@@ -24,6 +24,7 @@ from larkspur_track.auth import (
     session_cookie_name,
     set_session_cookie,
 )
+from larkspur_track.config import get_settings
 from larkspur_track.metrics import SIGN_INS
 from larkspur_track.sessions import end_session, start_session
 from larkspur_track.templating import render
@@ -33,13 +34,23 @@ router = APIRouter()
 FormText = Annotated[str, Form()]
 
 
+def _page(next_page: str, username: str, error: str | None) -> dict[str, object]:
+    """The sign-in page's values; the Entra button shows only when Entra is configured."""
+    return {
+        "next": next_page,
+        "username": username,
+        "error": error,
+        "entra_enabled": get_settings().entra_enabled,
+    }
+
+
 @router.get("/sign-in")
 def sign_in_page(
     request: Request, auth: CurrentAuth, next_page: Annotated[str, Query(alias="next")] = ""
 ) -> Response:
     if auth is not None:
         return RedirectResponse(safe_next(next_page), status_code=303)
-    context = {"next": safe_next(next_page), "username": "", "error": None}
+    context = _page(safe_next(next_page), "", None)
     return render(request, "sign_in.html", context)
 
 
@@ -75,7 +86,7 @@ def sign_in(
         )
         session.commit()  # keep the failed-attempt count, any lockout and the audit entry
         SIGN_INS.labels("failure").inc()
-        context = {"next": target, "username": username.strip(), "error": SIGN_IN_FAILED}
+        context = _page(target, username.strip(), SIGN_IN_FAILED)
         return render(request, "sign_in.html", context, 422)
     # A new token at every sign-in, so a token planted before sign-in is never reused.
     old_token = request.cookies.get(session_cookie_name())
