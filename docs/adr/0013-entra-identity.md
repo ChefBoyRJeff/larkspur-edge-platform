@@ -28,7 +28,7 @@ Module 3 of Phase 2 ("Identity") has two goals: people get one directory account
 - **Out of scope on purpose:** `jeff.admin` (Domain Admins) and the `MSOL_` connector account stay out of the cloud. Cloud administration uses a cloud-only Global Administrator with MFA.
 
 ### Sign-in: OpenID Connect in the app
-- **Flow:** the authorization code flow with PKCE (S256) and a client secret, against the tenant's v2.0 endpoints.
+- **Flow:** the authorization code flow with PKCE (S256) and a client secret, against the tenant's v2.0 endpoints. The request asks Microsoft to always show the account picker (`prompt=select_account`), so a shared PC that is still signed in to Microsoft never signs the next person in as the last one.
 - **Pending sign-ins:** `begin_sign_in` stores a pending sign-in in `entra_sign_ins`: the state's SHA-256, the nonce and the PKCE verifier. The browser gets the state in the redirect URL and in an HttpOnly, SameSite=Lax cookie.
 - **Callback checks:** the callback takes the pending sign-in once only, within 10 minutes, and only if the browser's state cookie matches. A code started in another browser is refused (sign-in CSRF).
 - **ID token checks:** signature against Microsoft's published keys (PyJWT with `cryptography`); issuer; tenant (`tid`); audience; `exp` and `iat` (60 s leeway); nonce. The call to Microsoft uses the standard library.
@@ -69,6 +69,7 @@ Module 3 of Phase 2 ("Identity") has two goals: people get one directory account
 
 ## Consequences
 - **Measured (11-29-2026):** Connect Sync's first cycle at 03:00 PM EST succeeded (AD full import, full sync and export; Entra full sync and export). Password hash sync is enabled. The 12 users are in Entra and neither `jeff.admin` nor `MSOL_` is. A synced user (avery.ashby) signed in to My Apps with the AD password and reached the MFA registration prompt. The sign-in code has 36 tests against a fake identity provider (signed tokens, every refusal); the real sign-in is tested per environment when it is switched on.
+- **Measured in dev (11-29-2026, release sha-c434cc4):** avery.ashby (Larkspur Track Admins) and casey.holloway (Clerks) were linked to their existing dev accounts and signed in as admin and clerk; jordan.reyes (IT Support) was refused with the "ask an admin" page and no account was created. The first attempts were refused too, correctly: Microsoft reused the tenant owner's own signed-in account (in no Larkspur group) without asking, which led to the account picker above.
 - **Offboarding:** removing someone from the Larkspur groups in AD stops their Entra sign-in at the next attempt. A **linked user who also has a local password can still sign in with it**, so deactivate them on the Users page too (runbook).
 - **Role changes:** a role changed on the Users page for an Entra user is replaced by their groups at their next Entra sign-in. Change the AD group instead.
 - **The client secrets expire** (24 months at most, chosen at creation). Rotate before then with the same script and restart the web pods (runbook); a reminder is set when each secret is created.
