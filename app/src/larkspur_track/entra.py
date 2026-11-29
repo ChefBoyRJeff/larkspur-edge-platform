@@ -173,6 +173,9 @@ class EntraClient:
             "nonce": pending.nonce,
             "code_challenge": pkce_challenge(pending.code_verifier),
             "code_challenge_method": "S256",
+            # Always show Microsoft's account picker. Without it, a browser that is still signed
+            # in to Microsoft (a shared warehouse PC) signs the next person in as the last one.
+            "prompt": "select_account",
         }
         return f"{self.authorize_endpoint}?{urlencode(query)}"
 

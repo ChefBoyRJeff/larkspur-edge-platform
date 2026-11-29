@@ -227,6 +227,8 @@ def test_start_sends_the_browser_to_microsoft_with_pkce(
     assert params["response_type"] == "code"
     assert params["scope"] == "openid profile"
     assert params["code_challenge_method"] == "S256"
+    # A shared PC still signed in to Microsoft must not pass the last person's account along.
+    assert params["prompt"] == "select_account"
     row = db_session.scalars(select(EntraSignIn)).one()
     assert params["code_challenge"] == pkce_challenge(row.code_verifier)
     assert params["nonce"] == row.nonce
