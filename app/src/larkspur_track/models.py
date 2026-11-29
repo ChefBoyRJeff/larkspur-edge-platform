@@ -160,10 +160,31 @@ class User(Base):
     password_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The user's Microsoft Entra object ID (the token's oid claim), set at their first Entra
+    # sign-in. Empty for users who sign in only with a password.
+    entra_object_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class EntraSignIn(Base):
+    """A sign-in with Entra ID that has started but not come back yet (at most 10 minutes).
+
+    The browser carries the state in the URL and in a cookie; only its SHA-256 is stored. The
+    nonce and the PKCE code verifier never leave the server, so a stolen redirect is useless.
+    """
+
+    __tablename__ = "entra_sign_ins"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    nonce: Mapped[str] = mapped_column(String(64))
+    code_verifier: Mapped[str] = mapped_column(String(128))
+    # Where to go after signing in (already checked by safe_next).
+    next_page: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class UserSession(Base):
