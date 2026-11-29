@@ -538,16 +538,17 @@ def test_the_users_page_shows_how_each_user_signs_in(
 # The calls to Microsoft (no network: urlopen is replaced)
 
 
-def _http_error(status: int, body: dict[str, str]) -> HTTPError:
+def _http_error(status: int, body: dict[str, str]) -> tuple[HTTPError, io.BytesIO]:
     data = io.BytesIO(json.dumps(body).encode())
-    return HTTPError("https://login.microsoftonline.com/x", status, "error", {}, data)  # type: ignore[arg-type]
+    url = "https://login.microsoftonline.com/x"
+    return HTTPError(url, status, "error", {}, data), data  # type: ignore[arg-type]
 
 
 def test_a_rejected_code_keeps_only_the_error_codes(
     entra_settings: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     description = f"AADSTS7000215: Invalid client secret provided. Secret: {SECRET}"
-    error = _http_error(401, {"error": "invalid_client", "error_description": description})
+    error, body = _http_error(401, {"error": "invalid_client", "error_description": description})
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
         raise error
@@ -558,6 +559,7 @@ def test_a_rejected_code_keeps_only_the_error_codes(
 
     assert raised.value.detail == "token endpoint: HTTP 401 invalid_client AADSTS7000215"
     assert SECRET not in raised.value.detail
+    assert body.closed  # an unclosed error response makes Python 3.14 warn (CI, 11-29-2026)
 
 
 def test_no_network_means_unavailable(

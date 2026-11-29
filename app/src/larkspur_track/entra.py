@@ -197,7 +197,12 @@ class EntraClient:
             with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:  # noqa: S310
                 body = json.load(response)
         except HTTPError as error:
-            raise EntraSignInError(f"token endpoint: {_error_summary(error)}") from None
+            # The error is also the response; close it, or Python 3.14 warns when it is collected.
+            try:
+                summary = _error_summary(error)
+            finally:
+                error.close()
+            raise EntraSignInError(f"token endpoint: {summary}") from None
         except (URLError, TimeoutError, OSError) as error:
             raise EntraUnavailable(f"token endpoint unreachable: {type(error).__name__}") from None
         token = body.get("id_token") if isinstance(body, dict) else None
