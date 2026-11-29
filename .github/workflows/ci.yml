@@ -81,6 +81,18 @@ jobs:
               -f "charts/larkspur-track/values-$env.yaml"
             echo "::endgroup::"
           done
+      # Entra sign-in is switched on per environment; render it on even before it is.
+      - name: Render each environment with Entra sign-in on
+        run: |
+          for env in dev prod; do
+            echo "::group::larkspur-$env (entra)"
+            helm lint --strict charts/larkspur-track -f "charts/larkspur-track/values-$env.yaml" \
+              --set entra.enabled=true
+            helm template larkspur-track charts/larkspur-track --namespace "larkspur-$env" \
+              -f "charts/larkspur-track/values-$env.yaml" --set entra.enabled=true \
+              | grep -E "ENTRA_|allow-larkspur-track-web-to-entra|/auth/callback"
+            echo "::endgroup::"
+          done
       # A promotion must name an image the Image workflow has published; otherwise the
       # migration job cannot pull it and the sync hangs (bad-release drill, 11-27-2026).
       - name: Each environment's image tag exists in GHCR
