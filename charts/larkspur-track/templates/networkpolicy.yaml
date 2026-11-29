@@ -1,6 +1,7 @@
 # Wave -1: in place before the migration job (wave 0) and the web pods (wave 1) start.
 # Traefik is the only way in to the web port and Prometheus the only way in to the metrics
-# port; PostgreSQL (and DNS, namespace-wide) is the only way out.
+# port; PostgreSQL (and DNS, namespace-wide) is the only way out, plus Microsoft's sign-in
+# service over HTTPS when Entra sign-in is on.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -77,3 +78,36 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.metrics.port }}
+{{- if .Values.entra.enabled }}
+---
+# Entra sign-in (ADR-0013): the web pods redeem the sign-in code and fetch Microsoft's signing
+# keys at login.microsoftonline.com. Any public address on 443; nothing private.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-larkspur-track-web-to-entra
+  labels:
+    {{- include "larkspur-track.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "larkspur-track.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+{{- end }}
