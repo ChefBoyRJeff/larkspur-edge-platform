@@ -60,6 +60,19 @@ spec:
             # Every environment except prod shows its name as a badge in the page header.
             - name: SITE_ENVIRONMENT
               value: {{ .Values.environment | quote }}
+            {{- if .Values.entra.enabled }}
+            # Sign-in with Entra ID (ADR-0013). Microsoft sends the browser back to this address;
+            # it must match a redirect URI on the app registration exactly.
+            - name: ENTRA_REDIRECT_URI
+              value: {{ printf "https://%s/auth/callback" .Values.host | quote }}
+            {{- range $key := list "ENTRA_TENANT_ID" "ENTRA_CLIENT_ID" "ENTRA_CLIENT_SECRET" "ENTRA_ADMIN_GROUP_ID" "ENTRA_SUPERVISOR_GROUP_ID" "ENTRA_CLERK_GROUP_ID" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.entra.secretName }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8000

@@ -70,6 +70,14 @@ sync:
     limits:
       memory: 128Mi
 
+entra:
+  # Sign-in with Microsoft Entra ID (ADR-0013). Needs the SealedSecret larkspur-track-entra with
+  # ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_ADMIN_GROUP_ID,
+  # ENTRA_SUPERVISOR_GROUP_ID and ENTRA_CLERK_GROUP_ID (azure/entra/new-sign-in-secret.ps1).
+  # Off: the sign-in page shows only the username and password form.
+  enabled: false
+  secretName: larkspur-track-entra
+
 migration:
   # Seconds before a stuck migration is stopped; the sync then fails and nothing is rolled out.
   activeDeadlineSeconds: 300

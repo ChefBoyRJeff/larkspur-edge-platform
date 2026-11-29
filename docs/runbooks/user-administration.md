@@ -9,6 +9,9 @@ How people get access to Larkspur Track, and what to do when access goes wrong. 
 | supervisor | Everything a clerk can, plus mark picked shipments as shipped and read the audit log (`/audit`) |
 | admin | Everything a supervisor can, plus manage users (`/admin/users`) |
 
+## Directory accounts (Entra ID)
+Where Entra sign-in is switched on, people can also sign in with their Active Directory account through Microsoft. Their role then comes from their AD group at each Entra sign-in, so change roles in AD, not on the Users page; the Users page shows **Entra** or **password** for each user. Adding, changing and removing these users is in [entra.md](entra.md). Password sign-in stays for every environment, for when the internet is down.
+
 ## Create the first admin of an environment
 Needed once per environment (and after a database restore that lost the users). Run in PowerShell with the cluster's kubeconfig; type the password twice at the prompt. Save it in Bitwarden first, one entry per environment.
 ```powershell

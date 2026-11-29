@@ -15,4 +15,9 @@
 
   <button type="submit">Sign in</button>
 </form>
+{% if entra_enabled %}
+<p class="muted">or</p>
+<p><a class="button" href="/sign-in/entra?next={{ next | urlencode }}">Sign in with your Larkspur account</a></p>
+<p class="muted">Uses your Larkspur directory account and password, through Microsoft.</p>
+{% endif %}
 {% endblock %}

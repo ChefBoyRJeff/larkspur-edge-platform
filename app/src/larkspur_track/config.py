@@ -37,6 +37,33 @@ class Settings(BaseSettings):
     # Browsers keep Secure cookies only from HTTPS sites. Local development over
     # http://127.0.0.1 sets SESSION_COOKIE_SECURE=false in app/.env (see scripts/setup-dev-db.sh).
     session_cookie_secure: bool = True
+    # Sign-in with Microsoft Entra ID (ADR-0013). The button appears only when every value is set;
+    # the Helm chart reads them from the SealedSecret larkspur-track-entra. The tenant, app and
+    # group IDs are not secret, but they stay out of Git with the client secret.
+    entra_tenant_id: str | None = None
+    entra_client_id: str | None = None
+    entra_client_secret: SecretStr | None = None
+    # Where Entra sends the browser back, e.g. https://track.larkspur.home.arpa/auth/callback.
+    # It must match a redirect URI on the app registration exactly.
+    entra_redirect_uri: str | None = None
+    # Object IDs of the AD groups (synced by Entra Connect) that grant each role.
+    entra_admin_group_id: str | None = None
+    entra_supervisor_group_id: str | None = None
+    entra_clerk_group_id: str | None = None
+
+    @property
+    def entra_enabled(self) -> bool:
+        """True when every Entra setting is present."""
+        values = (
+            self.entra_tenant_id,
+            self.entra_client_id,
+            self.entra_client_secret,
+            self.entra_redirect_uri,
+            self.entra_admin_group_id,
+            self.entra_supervisor_group_id,
+            self.entra_clerk_group_id,
+        )
+        return all(values)
 
     @field_validator("database_url", "test_database_url")
     @classmethod
