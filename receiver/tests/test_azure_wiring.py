@@ -130,3 +130,12 @@ def test_one_function_per_environment_queue() -> None:
         assert binding["type"] == "queueTrigger"
         assert binding["queueName"] == queue
         assert binding["connection"] == "EventsQueue"
+
+
+def test_the_azure_sdk_logs_only_warnings() -> None:
+    import logging
+
+    import function_app  # noqa: F401
+
+    http_log = logging.getLogger("azure.core.pipeline.policies.http_logging_policy")
+    assert http_log.getEffectiveLevel() == logging.WARNING

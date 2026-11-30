@@ -16,6 +16,9 @@ from larkspur_receiver.tables import TableStore
 
 app = func.FunctionApp()
 log = logging.getLogger("larkspur_receiver")
+# The Azure SDK logs every HTTP request at INFO; keep only its warnings and errors, so the logs
+# hold the receiver's own lines and stay well under the workspace's daily cap.
+logging.getLogger("azure").setLevel(logging.WARNING)
 _store: Store | None = None
 
 
