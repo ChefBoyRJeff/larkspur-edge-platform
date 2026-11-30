@@ -1,5 +1,6 @@
-# Pull request checks: app format, lint and tests against PostgreSQL 18; Helm chart lint and render,
-# and that each environment's image tag exists in GHCR.
+# Pull request checks: app format, lint and tests against PostgreSQL 18; the queue receiver's format,
+# lint and tests, and that its requirements.txt matches uv.lock; Helm chart lint and render, and that
+# each environment's image tag exists in GHCR.
 # Third-party actions are pinned to full commit SHAs (version in the comment); see ADR-0003.
 name: CI
 
@@ -54,6 +55,32 @@ jobs:
         run: uv run ruff check .
       - name: Tests
         run: uv run pytest -q --durations=5
+
+  receiver-checks:
+    name: receiver-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: receiver
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install dependencies exactly as locked
+        run: uv sync --locked
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Tests
+        run: uv run pytest -q
+      # Azure installs requirements.txt, so it must say exactly what uv.lock says.
+      - name: requirements.txt matches uv.lock
+        run: |
+          uv export --frozen --no-dev --no-header --format requirements-txt > /tmp/requirements.txt
+          diff -u requirements.txt /tmp/requirements.txt
 
   chart-checks:
     name: chart-checks
