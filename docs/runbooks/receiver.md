@@ -16,11 +16,13 @@ The app signs in with its managed identity everywhere; there are no keys or conn
 
 Several commands below read the integration account's key into a variable for the `az storage` commands. It stays in memory, never on a command line you type, and is removed at the end. Start a session with:
 ```powershell
-$acct = az storage account list -g rg-lark-edge-integration --query "[?starts_with(name,'stlarkint')].name" -o tsv
+$acct = @(az storage account list -g rg-lark-edge-integration --query '[].name' -o tsv) | Where-Object { $_ -like 'stlarkint*' }
 $key = az storage account keys list -g rg-lark-edge-integration -n $acct --query '[0].value' -o tsv
 $auth = @('--account-name', $acct, '--account-key', $key)
 ```
 and end it with `Remove-Variable key, auth`.
+
+On Windows `az` runs through `cmd.exe`, so avoid JMESPath functions such as `starts_with(...)` or `length(@)` in `--query`: an argument without spaces reaches `cmd.exe` unquoted and its parentheses break the command (`-o was unexpected at this time`). Filter or count in PowerShell instead, as below.
 
 ## Deploy or change the Azure resources
 ```powershell
@@ -47,8 +49,8 @@ It zips `function_app.py`, `host.json`, `requirements.txt` and `larkspur_receive
 ## Check it works
 Queue length (peeking does not remove messages; empty or nearly empty is normal):
 ```powershell
-az storage message peek --queue-name larkspur-events-prod --num-messages 32 @auth --query 'length(@)' -o tsv --only-show-errors
-az storage message peek --queue-name larkspur-events-prod-poison --num-messages 32 @auth --query 'length(@)' -o tsv --only-show-errors
+@(az storage message peek --queue-name larkspur-events-prod --num-messages 32 @auth -o json --only-show-errors | ConvertFrom-Json).Count
+@(az storage message peek --queue-name larkspur-events-prod-poison --num-messages 32 @auth -o json --only-show-errors | ConvertFrom-Json).Count
 ```
 The latest state of every prod shipment, newest first, and the events of one shipment (put its tracking number in `$tn`):
 ```powershell

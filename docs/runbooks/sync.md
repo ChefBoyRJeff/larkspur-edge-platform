@@ -27,7 +27,7 @@ In Prometheus or Grafana: `larkspur_outbox_pending`, `larkspur_outbox_oldest_pen
 
 What is in Azure (the account key stays in memory; the command lines carry no token). Peeking does not remove messages. Since the queue receiver (ADR-0014, `docs/runbooks/receiver.md`) went live, it reads each queue within seconds, so an empty queue is normal; the events are in its tables:
 ```powershell
-$acct = az storage account list -g rg-lark-edge-integration --query "[?starts_with(name,'stlarkint')].name" -o tsv
+$acct = @(az storage account list -g rg-lark-edge-integration --query '[].name' -o tsv) | Where-Object { $_ -like 'stlarkint*' }
 $key = az storage account keys list -g rg-lark-edge-integration -n $acct --query '[0].value' -o tsv
 az storage message peek --queue-name larkspur-events-prod --account-name $acct --account-key $key --num-messages 5 -o json --only-show-errors
 Remove-Variable key

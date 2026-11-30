@@ -102,9 +102,11 @@ foreach ($name in 'root', $app) {
 }
 if (-not (kubectl get networkpolicy $policy -n $ns --ignore-not-found -o name)) { throw "$policy is missing in $ns before the drill" }
 # The integration account holds the queues; the receiver's own storage account is in the same group.
-$account = az storage account list -g $group --query "[?starts_with(name,'stlarkint')].name" -o tsv
-if (-not $account) { throw "the integration storage account (stlarkint...) was not found in $group" }
-$receiver = az functionapp list -g $group --query "[?starts_with(name,'func-lark-rx-')].name" -o tsv
+# Names are filtered in PowerShell: on Windows az is a .cmd file, and a JMESPath function such as
+# starts_with(...) reaches cmd.exe unquoted (no spaces) and breaks on its parentheses.
+$account = @(az storage account list -g $group --query '[].name' -o tsv) | Where-Object { $_ -like 'stlarkint*' }
+if (@($account).Count -ne 1) { throw "expected one integration storage account (stlarkint...) in $group, found: $account" }
+$receiver = @(az functionapp list -g $group --query '[].name' -o tsv) | Where-Object { $_ -like 'func-lark-rx-*' }
 "checking arrival in: $(if ($receiver) { "the receiver's shipmentevents table ($receiver)" } else { "queue $queue (no receiver deployed; the queue will be drained)" })"
 $baseline = Invoke-Sql 'select coalesce(max(id), 0) from outbox'
 $prefix = "DRILL-$((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmm'))"
