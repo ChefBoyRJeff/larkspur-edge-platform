@@ -7,16 +7,23 @@ Steps: pause Argo CD self-heal (root and the environment's app); delete the sync
 policy (allow-larkspur-track-sync-to-azure), which cuts it off from Azure; create drill shipments
 through the app's own service code; check they stay unsent and the worker records failures; restart
 the worker mid-outage and add one more shipment; turn self-heal back on, which re-creates the policy
-from Git; time the catch-up; drain the environment's queue and check every drill event arrived.
+from Git; time the catch-up; check every drill event arrived.
+
+Where it checks: when the queue receiver (ADR-0014) is deployed, it reads the queue within seconds,
+so the drill waits for every drill event to be stored in the receiver's shipmentevents table
+(end to end: outbox, queue, receiver, table). Without the receiver, the drill drains the queue and
+looks for the events there; draining deletes every message in the queue.
 
 Argo CD self-heal is always turned back on (finally), even if the drill fails. The drill shipments
-(tracking numbers DRILL-<time>-<n>) stay in the database. Draining deletes every message in the
-queue: run it against dev only. See docs/runbooks/sync.md. Not synced by Argo CD.
+(tracking numbers DRILL-<time>-<n>) stay in the database, and their events stay in the table. Run
+it against dev only. See docs/runbooks/sync.md. Not synced by Argo CD.
 #>
 param(
     [ValidateSet('dev')][string]$Environment = 'dev',
     # Longest wait for the worker to catch up once the link is back (its backoff tops out at 300 s).
-    [int]$CatchUpTimeoutSeconds = 480
+    [int]$CatchUpTimeoutSeconds = 480,
+    # Longest wait for the receiver to store every drill event once the worker has caught up.
+    [int]$ReceiveTimeoutSeconds = 300
 )
 $ErrorActionPreference = 'Stop'
 $ns = "larkspur-$Environment"
@@ -24,6 +31,7 @@ $app = "larkspur-track-$Environment"
 $policy = 'allow-larkspur-track-sync-to-azure'
 $queue = "larkspur-events-$Environment"
 $site = $ns
+$group = 'rg-lark-edge-integration'
 
 function Invoke-Sql([string]$Sql) {
     $pod = kubectl get pods -n $ns -l 'cnpg.io/cluster=larkspur-db,cnpg.io/instanceRole=primary' -o jsonpath='{.items[0].metadata.name}'
@@ -93,6 +101,11 @@ foreach ($name in 'root', $app) {
     $original[$name] = $sp | ConvertTo-Json -Depth 10 -Compress
 }
 if (-not (kubectl get networkpolicy $policy -n $ns --ignore-not-found -o name)) { throw "$policy is missing in $ns before the drill" }
+# The integration account holds the queues; the receiver's own storage account is in the same group.
+$account = az storage account list -g $group --query "[?starts_with(name,'stlarkint')].name" -o tsv
+if (-not $account) { throw "the integration storage account (stlarkint...) was not found in $group" }
+$receiver = az functionapp list -g $group --query "[?starts_with(name,'func-lark-rx-')].name" -o tsv
+"checking arrival in: $(if ($receiver) { "the receiver's shipmentevents table ($receiver)" } else { "queue $queue (no receiver deployed; the queue will be drained)" })"
 $baseline = Invoke-Sql 'select coalesce(max(id), 0) from outbox'
 $prefix = "DRILL-$((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmm'))"
 
@@ -146,34 +159,58 @@ finally {
     }
 }
 
-# 5. Drain the queue and check every drill event arrived (Azure needs no order; duplicates are
-#    allowed by design and removed by event_id).
+# 5. Check every drill event arrived (Azure needs no order; duplicates are allowed by design and
+#    removed by event_id).
 $expected = @(Invoke-Sql "select event_id from outbox where id > $baseline order by id")
-$account = az storage account list -g rg-lark-edge-integration --query '[0].name' -o tsv
-$key = az storage account keys list -g rg-lark-edge-integration -n $account --query '[0].value' -o tsv
-$arrived = [Collections.Generic.List[string]]::new()
-$other = 0
+$outage = [int]($linkAt - $cutAt).TotalSeconds
+$key = az storage account keys list -g $group -n $account --query '[0].value' -o tsv
+$auth = @('--account-name', $account, '--account-key', $key)
 try {
-    foreach ($round in 1..100) {
-        $batch = @(az storage message get --queue-name $queue --account-name $account --account-key $key --num-messages 32 --visibility-timeout 600 -o json --only-show-errors | ConvertFrom-Json)
-        if (-not $batch.Count) { break }
-        foreach ($m in $batch) {
-            $body = $m.content
-            try { $body = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($body)) } catch { }
-            try { $msg = $body | ConvertFrom-Json } catch { $msg = $null }
-            if ($msg -and $msg.site -eq $site -and $msg.event.event_id) { $arrived.Add([string]$msg.event.event_id) } else { $other++ }
+    if ($receiver) {
+        # The receiver stores each event once: partition = site, row key = event_id.
+        $stored = [Collections.Generic.HashSet[string]]::new()
+        $t0 = Get-Date
+        $all = Wait-Until {
+            foreach ($id in $expected) {
+                if ($stored.Contains($id)) { continue }
+                $found = az storage entity query --table-name shipmentevents --filter "PartitionKey eq '$site' and RowKey eq '$id'" --select RowKey @auth --query 'items[].RowKey' -o tsv --only-show-errors
+                if ($found -eq $id) { [void]$stored.Add($id) }
+            }
+            $stored.Count -eq $expected.Count
+        } $ReceiveTimeoutSeconds 10
+        $receivedIn = [int]((Get-Date) - $t0).TotalSeconds
+        $missing = @($expected | Where-Object { -not $stored.Contains($_) })
+        "receiver: $($stored.Count) of $($expected.Count) drill events in table shipmentevents (partition $site), $(if ($all) { "all within $receivedIn s of the worker catching up" } else { "after waiting $ReceiveTimeoutSeconds s" })"
+        if ($missing.Count -eq 0 -and $expected.Count -eq 7) {
+            "RESULT: PASS. $($expected.Count) events made during a $outage s outage (with a worker restart) all reached Azure and were stored by the receiver; caught up $catchUp s after the link returned."
         }
+        else { "RESULT: FAIL. expected 7 drill events stored by the receiver, missing $($missing.Count) (see docs/runbooks/receiver.md)." }
     }
-    az storage message clear --queue-name $queue --account-name $account --account-key $key --only-show-errors | Out-Null
+    else {
+        # No receiver: drain the queue and look for the events there.
+        $arrived = [Collections.Generic.List[string]]::new()
+        $other = 0
+        foreach ($round in 1..100) {
+            $batch = @(az storage message get --queue-name $queue @auth --num-messages 32 --visibility-timeout 600 -o json --only-show-errors | ConvertFrom-Json)
+            if (-not $batch.Count) { break }
+            foreach ($m in $batch) {
+                $body = $m.content
+                try { $body = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($body)) } catch { }
+                try { $msg = $body | ConvertFrom-Json } catch { $msg = $null }
+                if ($msg -and $msg.site -eq $site -and $msg.event.event_id) { $arrived.Add([string]$msg.event.event_id) } else { $other++ }
+            }
+        }
+        az storage message clear --queue-name $queue @auth --only-show-errors | Out-Null
+        $drill = @($arrived | Where-Object { $expected -contains $_ })
+        $missing = @($expected | Where-Object { $arrived -notcontains $_ })
+        $dupes = @($drill | Group-Object | Where-Object Count -gt 1)
+        $inOrder = (($drill | Select-Object -Unique) -join ',') -eq ($expected -join ',')
+        "queue $queue drained: $($arrived.Count) $site messages ($($drill.Count) from this drill), $other other"
+        "drill events expected $($expected.Count), arrived $(@($drill | Select-Object -Unique).Count), missing $($missing.Count), duplicated $($dupes.Count); arrival in outbox order: $inOrder"
+        if ($missing.Count -eq 0 -and $expected.Count -eq 7) {
+            "RESULT: PASS. $($expected.Count) events made during a $outage s outage (with a worker restart) all reached Azure; caught up $catchUp s after the link returned."
+        }
+        else { "RESULT: FAIL. expected 7 drill events, missing $($missing.Count)." }
+    }
 }
-finally { Remove-Variable key }
-$drill = @($arrived | Where-Object { $expected -contains $_ })
-$missing = @($expected | Where-Object { $arrived -notcontains $_ })
-$dupes = @($drill | Group-Object | Where-Object Count -gt 1)
-$inOrder = (($drill | Select-Object -Unique) -join ',') -eq ($expected -join ',')
-"queue $queue drained: $($arrived.Count) $site messages ($($drill.Count) from this drill), $other other"
-"drill events expected $($expected.Count), arrived $(@($drill | Select-Object -Unique).Count), missing $($missing.Count), duplicated $($dupes.Count); arrival in outbox order: $inOrder"
-if ($missing.Count -eq 0 -and $expected.Count -eq 7) {
-    "RESULT: PASS. $($expected.Count) events made during a $([int]($linkAt - $cutAt).TotalSeconds) s outage (with a worker restart) all reached Azure; caught up $catchUp s after the link returned."
-}
-else { "RESULT: FAIL. expected 7 drill events, missing $($missing.Count)." }
+finally { Remove-Variable key, auth }

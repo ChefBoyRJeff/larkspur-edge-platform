@@ -25,9 +25,9 @@ The log shows `sending paused: <reason>` when sending stops and `sending resumed
 
 In Prometheus or Grafana: `larkspur_outbox_pending`, `larkspur_outbox_oldest_pending_seconds`, `larkspur_sync_sent_total`, `larkspur_sync_send_failures_total`.
 
-What is in Azure (the account key stays in memory; the command lines carry no token). Peeking does not remove messages:
+What is in Azure (the account key stays in memory; the command lines carry no token). Peeking does not remove messages. Since the queue receiver (ADR-0014, `docs/runbooks/receiver.md`) went live, it reads each queue within seconds, so an empty queue is normal; the events are in its tables:
 ```powershell
-$acct = az storage account list -g rg-lark-edge-integration --query '[0].name' -o tsv
+$acct = az storage account list -g rg-lark-edge-integration --query "[?starts_with(name,'stlarkint')].name" -o tsv
 $key = az storage account keys list -g rg-lark-edge-integration -n $acct --query '[0].value' -o tsv
 az storage message peek --queue-name larkspur-events-prod --account-name $acct --account-key $key --num-messages 5 -o json --only-show-errors
 Remove-Variable key
@@ -54,11 +54,11 @@ It issues a new token from a new access policy, tests it (it can add to its own 
 3. Check the log shows `sending resumed` (or no `paused` line) and the outbox has 0 unsent (above).
 
 ## Uplink-cut drill (prove nothing is lost)
-Run in **dev only**, every few months and after any change to the sync. It drains (deletes) every message in the dev queue, and leaves its `DRILL-<time>-<n>` shipments in the dev database.
+Run in **dev only**, every few months and after any change to the sync or the receiver. It leaves its `DRILL-<time>-<n>` shipments in the dev database (and their events in the receiver's tables). Without the receiver it drains (deletes) every message in the dev queue.
 ```powershell
 ./platform/drills/sync-drill.ps1 -Environment dev
 ```
-It pauses Argo CD self-heal for `root` and `larkspur-track-dev`, deletes the worker's egress policy `allow-larkspur-track-sync-to-azure`, creates 3 shipments and stores them (6 events), restarts the worker, creates one more (1 event), then turns self-heal back on so Argo CD re-creates the policy from Git. It times the catch-up, drains the queue, and prints `RESULT: PASS` when all 7 events arrived. Self-heal is always turned back on, even if the drill fails.
+It pauses Argo CD self-heal for `root` and `larkspur-track-dev`, deletes the worker's egress policy `allow-larkspur-track-sync-to-azure`, creates 3 shipments and stores them (6 events), restarts the worker, creates one more (1 event), then turns self-heal back on so Argo CD re-creates the policy from Git. It times the catch-up, then checks that all 7 events arrived and prints `RESULT: PASS`. With the queue receiver deployed it waits (up to 300 s) for the receiver to store all 7 in its `shipmentevents` table, so the drill covers outbox, queue, receiver and table; without the receiver it drains the queue and looks for them there. Self-heal is always turned back on, even if the drill fails.
 
 If a drill was interrupted (the terminal closed), check and restore:
 ```powershell
@@ -70,4 +70,5 @@ Re-applying the root app turns its self-heal back on, and root then restores `la
 ## Azure resources and cost
 - Redeploy or change: `./azure/integration/deploy.ps1` (lint, validate against Azure Policy, what-if, confirmation, deploy). It needs `azure/integration/main.local.bicepparam` (gitignored) with the budget alert email.
 - Expected cost: well under $0.05 a month (live East US prices on 11-25-2026: $0.004 per 10,000 operations, $0.045 per GB-month). The budget `budget-larkspur-edge-integration` emails at $2.50 and $5.
+- The resource group also holds the queue receiver (ADR-0014); its cost and teardown are in `docs/runbooks/receiver.md`.
 - **Teardown** (ends sync; do it only when retiring the site): set `sync.enabled: false` in both values files and delete the sealed credentials from Git first, then `az group delete -n rg-lark-edge-integration` and `az consumption budget delete --budget-name budget-larkspur-edge-integration`. Unsent events stay in the outbox.
