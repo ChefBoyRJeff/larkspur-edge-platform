@@ -30,6 +30,8 @@ Larkspur Track is a shipment-tracking app for a fictional warehouse that must ke
 | A dashboard that went blank | The availability SLO showed "no data" whenever there were no errors, because the error series did not exist | Rewrote the ratio as `(errors or 0 * total) / total` and added a regression test (#51) | 7-day availability reads 100% instead of blank |
 | A stuck release | A release with a missing image left the migration job pulling forever; users saw nothing (593 of 593 requests fine) and Argo CD said Healthy, so nothing alerted, and a revert did not apply | Predicted the behaviour from Argo CD's source, confirmed it in the drill, stopped the stuck sync, then fixed the three gaps (#67–#69) | Reverts are picked up on the next retry, bad tags fail CI, and a stuck release alerts within 5 minutes |
 | Losing a worker node | Powering off the worker caused about 50 s of failed requests (8 in prod, 7 in dev) and stopped alert email for 8 minutes, because the only Alertmanager was stuck on that node | Two Alertmanagers on different nodes; a Traefik retry with a 2 s connect timeout (#73) | Re-run: 0 of 498 prod and 1 of 499 dev requests failed; alert emails arrived during the outage |
+| A sync agent that would not register | Microsoft Entra Cloud Sync's agent installed on a new Server 2025 VM but always failed to register: "no endpoint listening at …registration.msappproxy.net/register/RegisterConnector" | Ruled out each local cause with evidence: DNS on every resolver, TCP and TLS to the host, the .NET and TLS 1.2 registry keys, TLS 1.3, the clock, DNS filtering, the agent version, and every port to the domain controller. Found Microsoft's own proxy endpoint timing out and a public report of the same error from the week before, then switched to Entra Connect Sync (ADR-0013) | Connect Sync's first cycle succeeded; the cause is recorded as most likely Microsoft-side, not confirmed, because service health showed no incident |
+| The wrong person signed in | The first dev tests of Entra sign-in were all refused, and the audit log showed my own Microsoft account each time: Microsoft reused the account already signed in on the browser without asking | Read the audit log instead of guessing, confirmed the app refused correctly (that account is in no Larkspur group), and added `prompt=select_account` so Microsoft always shows the account picker (#107) | On a shared warehouse PC the next person can no longer be signed in as the last one; verified in dev, then prod |
 | A runbook that was wrong | The never-tested "restore after losing the database" procedure missed the app restart and had the steps in a risky order | Ran it as a drill on dev and rewrote it from what happened (#70, #71) | Measured rebuild: 60 s to a ready database, nothing lost |
 
 ## Likely questions, with answers
@@ -85,6 +87,27 @@ Sealed Secrets: secrets are encrypted with the cluster's public key, so the encr
 **How is the cluster locked down?**
 Every app namespace denies all traffic by default and allows only named flows (Traefik to the app, the app to its database, database replication, Prometheus scraping). Pods run as non-root with read-only file systems under the restricted Pod Security Standard. GitHub Actions are pinned to commit SHAs so a moved tag cannot change what runs.
 
+### Identity
+**How do people sign in, and where do their roles come from?**
+Accounts live in Active Directory (`ad.larkspur.home.arpa`). Entra Connect Sync on `lark-sync01` copies one OU, `Larkspur Users`, to Entra ID every 30 minutes with password hash sync, so the same password works at Microsoft. Larkspur Track uses OpenID Connect: the browser goes to Microsoft, comes back with a one-time code, and the app swaps the code for a signed ID token. The token lists the user's security group IDs; the app maps Larkspur Track Admins, Supervisors and Clerks to its three roles at every sign-in and refuses anyone in none of them. Measured: admin, supervisor and clerk users signed in through Entra in dev and prod, and an IT Support user was refused with no account created (#106, #109).
+*Concept:* authentication (who you are) is done by the identity provider; authorization (what you may do) stays in the app, driven by group membership the directory controls.
+
+**What does the app check before trusting the token?**
+The signature against Microsoft's published signing keys, the issuer and tenant (only this tenant's users), the audience (the token was issued for this app), the expiry, and a nonce the app generated for this sign-in. Before that, the callback must carry a state value that matches a cookie set in the same browser, used once and within 10 minutes, and the code exchange uses PKCE, so a code intercepted on the way back is useless without the verifier the server kept. 36 tests run the real checks against tokens signed by a test key.
+*Concept:* state stops sign-in CSRF (someone else's code completing in your browser), the nonce stops token replay, and PKCE binds the code to the client that started the flow.
+
+**Why sync from AD instead of creating users in Entra directly?**
+The scenario is a company that already runs AD for its PCs and file shares, so AD stays the source of truth and Entra follows it. Admin accounts (`jeff.admin`, a Domain Admin) are deliberately not synced: a compromised cloud copy would be a path into the domain. Cloud administration uses a separate cloud-only account with MFA.
+
+**Why not app roles assigned to groups, which Microsoft recommends?**
+Assigning groups to an application needs Entra ID P1, a paid licence; the tenant is on Free. Group object IDs in the token work on Free and never change when a group is renamed. With P1, app roles would remove the group IDs from the app's configuration and keep tokens small.
+
+**What happens when the internet is down?**
+Microsoft cannot be reached, so Entra sign-in fails with a page that points to password sign-in, which still works on site; people already signed in stay signed in until their session ends (8 hours at most). That trade-off is why password accounts were kept (ADR-0006).
+
+**What are the gaps?**
+Removing someone from the AD groups stops their Entra sign-in, but if they also have an app password they must be deactivated in the app too. Connect Sync is a single server, and the Hyper-V host has no licence for a staging server. The client secrets expire after a year and have to be rotated (runbook).
+
 ### Operations
 **How do you know when something breaks?**
 Alerts for the app, databases, certificates, backups, sync, releases and the pages themselves, each linked to a runbook section, emailed through two Alertmanagers. If Prometheus or Alertmanager is down, or the whole site loses power or internet, the always-firing `Watchdog` alert stops pinging healthchecks.io, and it emails instead. Measured: that email arrived 6 minutes after the node holding Prometheus was powered off.
@@ -111,4 +134,4 @@ Traefik retries only when it got no response at all, such as a connection that f
 Mistakes in the drill scripts and in my first hypotheses: an unguarded empty Prometheus result, a timeout clock started before a slow step instead of after it, a PowerShell variable `$node` silently overwriting the parameter `$Node` (names are case-insensitive), a rollout check that passed against the old deployment before Argo CD had applied the new one, and predictions that the logs disproved ("the API will keep working", "the restarts are caused by the join address"). Each was caught because the results file was incomplete or the evidence did not match, and nothing was called done until the measurement passed. The habit: state a prediction, run the drill, read the logs, and say plainly when the prediction was wrong.
 
 **What would you change for real production?**
-SSDs (or managed storage) for etcd and the databases, a second Prometheus or a hosted metrics backend, a backed-up sealing key or an external secret store, SSO instead of local accounts, a receiver for the queue, an on-call channel besides email, a UPS, and running the install guide end to end on spare hardware.
+SSDs (or managed storage) for etcd and the databases, a second Prometheus or a hosted metrics backend, a backed-up sealing key or an external secret store, app roles and Conditional Access for sign-in (Entra ID P1), a receiver for the queue, an on-call channel besides email, a UPS, and running the install guide end to end on spare hardware.

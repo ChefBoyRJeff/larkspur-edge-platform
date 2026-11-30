@@ -113,8 +113,10 @@ Pi-hole on lark-dns-01 answers for `larkspur.home.arpa` (the sites at 192.168.1.
 
 The two Pi 5s report their power use from the board's power chip (current and voltage per rail, every 30 s) to Prometheus; the Grafana dashboard "Site power (Pi 5)" shows watts, energy per day and the 5 V supply. It counts only the measured rails, so a wall meter reads more; the Pi 4s have no sensor. See [docs/runbooks/power.md](docs/runbooks/power.md).
 
-## Corporate IT (Active Directory)
+## Corporate IT (Active Directory and Entra ID)
 `lark-hv01` (a Dell 3620, 192.168.1.51) runs Windows Server 2025 with Hyper-V; its VM `lark-dc01` (192.168.1.52) is the domain controller and DNS server for `ad.larkspur.home.arpa`. Pi-hole forwards that domain to it, and it forwards everything else back to Pi-hole, so names resolve both ways; lark-hv01 is joined to the domain. Both run free 180-day evaluations (ending 05-27-2027). Design: [ADR-0012](docs/adr/0012-active-directory.md); build, checks and repairs: [docs/runbooks/active-directory.md](docs/runbooks/active-directory.md).
+
+A second VM, `lark-sync01` (192.168.1.53), runs Microsoft Entra Connect Sync: every 30 minutes it copies the users and groups in `OU=Larkspur Users` to Entra ID, with password hash sync, so people use the same password at Microsoft. Admin accounts stay out of the cloud. Larkspur Track offers **Sign in with your Larkspur account** (OpenID Connect with PKCE): the role comes from the user's AD group (Larkspur Track Admins, Supervisors or Clerks) at each sign-in, and anyone in none of them is refused. Password sign-in stays for when the internet is down. Entra Cloud Sync was tried first and failed to register, which ADR-0013 records. Design: [ADR-0013](docs/adr/0013-entra-identity.md); setup, access changes, secret rotation and troubleshooting: [docs/runbooks/entra.md](docs/runbooks/entra.md).
 
 ## Environments
 | Environment | URL | Namespace | Release (image tag) set in |
@@ -126,7 +128,7 @@ Releases are pull requests that change the image tag; rollbacks are reverts. See
 
 Each shipment belongs to a customer (the company the warehouse handles goods for). Storing it records a bin (for example `A-03-2`), and picking it records a dock door and the carrier that collects it; search also finds shipments by bin. Supervisors manage customers, carriers, bins and dock doors on the Setup page. Dev shows a DEV badge in the header. The shipment list filters by status, customer and received date, sorts, pages 25 at a time and downloads the filtered list as CSV. The Dashboard shows shipments by status, today's activity, received and shipped per day for 14 days, and the shipments waiting longest. Sample users and a shipment history can be added once per environment with `platform/sample-data/add-sample-data.ps1` (see the user administration runbook).
 
-Both environments require sign-in, with clerk, supervisor and admin roles and an append-only audit log (ADR-0006). Users are managed on the Users page; see [docs/runbooks/user-administration.md](docs/runbooks/user-administration.md).
+Both environments require sign-in, with clerk, supervisor and admin roles and an append-only audit log (ADR-0006), either with a username and password or with a directory account through Entra ID (ADR-0013). Users are managed on the Users page; see [docs/runbooks/user-administration.md](docs/runbooks/user-administration.md).
 
 ## Backups
 Each database archives every change (WAL) to its own private container in Azure Blob Storage and takes a full backup every night, kept 30 days, through CloudNativePG's Barman Cloud plugin. Targets: lose at most 5 minutes of data (RPO) and be back within 30 minutes (RTO); measured in a restore drill: changes reached Azure within 2-5 seconds and a database was rebuilt from Azure in 71-81 seconds. Design: [ADR-0008](docs/adr/0008-database-backups.md); procedures and the drill: [docs/runbooks/backups.md](docs/runbooks/backups.md). The Azure side is Bicep in `azure/backup/`.
