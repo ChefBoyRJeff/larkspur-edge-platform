@@ -30,7 +30,7 @@ On Windows `az` runs through `cmd.exe`, so avoid JMESPath functions such as `sta
 ```
 It runs `az bicep lint`, validates against Azure Policy, shows a what-if, asks for `yes`, deploys, and runs a second what-if that should show no changes. Read the what-if before typing `yes`: it should only create or modify resources named in the table above (plus role assignments). It needs no local parameter file; `azure/receiver/main.bicepparam` holds no secrets.
 
-Role assignments can take a few minutes to apply. If the logs show `AuthorizationPermissionMismatch` (403) right after a new deployment, wait a few minutes: a message whose processing failed is retried (five tries, 30 s apart), and anything that still fails is in the poison queue (below).
+Role assignments can take a few minutes to apply. If the logs show `AuthorizationPermissionMismatch` (403) right after a new deployment, wait a few minutes: a message whose processing failed is retried (five tries, 30 s apart), and anything that still fails is in the poison queue (below). If the 403 keeps coming after failures and failed messages return only every 10 minutes, the custom role "Larkspur receiver queue message updater" (`queues/messages/write`) is missing from the two main queues; redeploy the resources. A new custom role can take a few minutes to replicate: if the deployment fails with `RoleDefinitionDoesNotExist`, run it again.
 
 ## Deploy the code
 After any change under `receiver/`. If dependencies changed, refresh the lock and the exported list first (CI fails when they differ):
@@ -139,6 +139,7 @@ az functionapp plan delete -g $g -n asp-lark-edge-receiver --yes
 az storage account delete -g $g -n $out.hostStorageName.value --yes
 az resource delete -g $g -n appi-lark-edge-receiver --resource-type Microsoft.Insights/components
 az monitor log-analytics workspace delete -g $g -n log-lark-edge-receiver --force --yes
+az role definition delete --name "Larkspur receiver queue message updater - $g" --scope (az group show -n $g --query id -o tsv)
 ```
 The two tables (the stored records) and the two poison queues stay in the integration account and cost cents. To remove them too, check the poison queues are empty, then:
 ```powershell

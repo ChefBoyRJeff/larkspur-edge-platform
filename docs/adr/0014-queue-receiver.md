@@ -18,12 +18,13 @@ Since the Integration module (ADR-0009), each site's sync worker sends every shi
 
 | Scope | Role |
 |---|---|
-| The two queues | Storage Queue Data Reader and Storage Queue Data Message Processor |
+| The two queues | Storage Queue Data Reader, Storage Queue Data Message Processor, and the custom role "Larkspur receiver queue message updater" (`queues/messages/write` only) |
 | The two poison queues | Storage Queue Data Contributor |
 | The two tables | Storage Table Data Contributor |
 | The host storage account | Storage Blob Data Owner |
 | Application Insights | Monitoring Metrics Publisher |
 
+  - The custom role exists because Azure Functions reschedules a failed message with Update Message, which needs `queues/messages/write`; the two built-in roles above don't include it. Without it (first drill, 11-30-2026) the host got 403 `AuthorizationPermissionMismatch` and a failed message came back only after the 10-minute default instead of 30 s. `messages/write` also allows adding messages to those two queues; the only built-in role with it, Storage Queue Data Contributor, can also clear and delete queues.
   - The host storage account (`stlarkrx…`) has shared keys turned off.
   - Application Insights accepts Entra sign-in only.
   - Publishing with user names and passwords (SCM, FTP) is off.
