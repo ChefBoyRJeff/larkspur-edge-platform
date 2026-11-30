@@ -30,7 +30,7 @@ if (-not $Code) {
     if ($LASTEXITCODE -or $result.properties.provisioningState -ne 'Succeeded') { throw 'deployment failed' }
     $result.properties.outputs | ConvertTo-Json -Depth 4
     '--- second what-if (expect no changes) ---'
-    az deployment group what-if @common --result-format ResourceIdOnly
+    az deployment group what-if @common
     return
 }
 
