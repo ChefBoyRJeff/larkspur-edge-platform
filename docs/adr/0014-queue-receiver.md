@@ -1,0 +1,49 @@
+# ADR-0014: Queue receiver on Azure Functions Flex Consumption, exactly once per event_id
+
+- **Status:** Accepted
+- **Date:** 11-30-2026
+
+## Context
+Since the Integration module (ADR-0009), each site's sync worker sends every shipment change to its own Azure Storage Queue (`larkspur-events-dev`, `larkspur-events-prod`), at least once, and the messages never expire. Nothing read them yet. Module 4 of Phase 2 ("Queue receiver") adds the company's side: every event must be **processed once per `event_id`**, the result must not go backwards when events arrive out of order, and the Azure cost must be approved first (approved 11-30-2026: expected $0 a month, worst case under $0.50).
+
+## Decision
+- **Azure Functions, Flex Consumption plan** (`asp-lark-edge-receiver`, FC1, East US, 512 MB instances, at most 40), Python 3.14, Python v2 programming model (`receiver/function_app.py`). Two queue-triggered functions, `receive_dev` and `receive_prod`, one per queue. It lives in `rg-lark-edge-integration`, so that group's $5 budget covers it. Bicep: `azure/receiver/main.bicep`; deployment: `azure/receiver/deploy.ps1` (resources, then `-Code`).
+- **Exactly once by key, not by luck:** table `shipmentevents` (in the integration storage account) has one row per event, partition = site, row key = `event_id`. Inserting a second row with the same key fails with 409 Conflict, so a repeat is counted as a duplicate and stored once. The event's full JSON is kept in the row.
+- **Latest state without going backwards:** table `shipments` has one row per shipment (partition = site, row key = shipment ID) with the status and details as of the newest event applied. An event changes it only if it is newer than the row's last event, by `occurred_at` and then `event_id` as a tie-break. The write is conditional on the row's ETag (optimistic concurrency), so two instances can't overwrite each other; on a conflict the receiver re-reads and compares again, five times, before letting the queue retry the message.
+- **Both steps run for every message, repeats included,** so a message whose first try stored the event but failed before updating the shipment is finished by the retry. The shipment step is idempotent (`already-applied` when it has seen the event).
+- **Bad messages are kept, not dropped:** a message that is not the sync worker's format (`schema` 1), names the other site, or has an unknown event type fails; after five tries Azure Functions moves it to `<queue>-poison` (created by the Bicep). The body is never logged, only the message ID and the reason.
+- **No keys anywhere:**
+  - The app signs in with its **system-assigned managed identity** to everything: queues, tables, its own storage account and Application Insights.
+  - Each role is scoped as tightly as Azure allows:
+
+| Scope | Role |
+|---|---|
+| The two queues | Storage Queue Data Reader and Storage Queue Data Message Processor |
+| The two poison queues | Storage Queue Data Contributor |
+| The two tables | Storage Table Data Contributor |
+| The host storage account | Storage Blob Data Owner |
+| Application Insights | Monitoring Metrics Publisher |
+
+  - The host storage account (`stlarkrx…`) has shared keys turned off.
+  - Application Insights accepts Entra sign-in only.
+  - Publishing with user names and passwords (SCM, FTP) is off.
+  - The edge's credentials stay send-only.
+- **Logs:** a Log Analytics workspace (30 days) with a **0.1 GB daily cap**, and workspace-based Application Insights with sampling off (the volume is tiny). Function logs carry the event ID, type, shipment and outcome.
+- **Code:** pure processing rules in `larkspur_receiver/core.py` (no Azure imports), the Table storage adapter in `larkspur_receiver/tables.py`, and the triggers in `function_app.py`. Dependencies (`azure-functions`, `azure-data-tables`, `azure-identity`) are locked with uv. Azure's remote build installs `requirements.txt`, which CI checks matches `uv.lock`. CI job `receiver-checks` runs ruff and the tests.
+
+- **Knock-on changes:** the resource group now has two storage accounts, so the scripts that found "the" account (`new-sync-credential.ps1`, `sync-drill.ps1`, the sync runbook) pick the one whose name starts with `stlarkint`. The uplink drill checks the receiver's `shipmentevents` table instead of draining the queue, which would race the receiver; without a receiver it drains the queue as before.
+
+## Alternatives considered
+- **Classic Consumption plan:** its Linux version retires on 09-30-2028; Flex is Microsoft's recommended serverless plan.
+- **A worker on the Pis reading the queue:** no Azure compute, but the edge would need a credential that can read and delete, which breaks the send-only design (ADR-0009), and it would stop when the site is offline.
+- **Logic Apps (Consumption):** no code, but per-action pricing and logic that can't be unit-tested.
+- **Deduplicating in memory or with a "seen" cache:** lost on restart and not shared between instances; the table key is durable and shared.
+- **Service Bus duplicate detection:** works only for a time window and needs Standard tier (base charge); the table key is permanent and costs cents.
+- **Cosmos DB or Azure SQL for the records:** richer queries, but a base cost or more setup than a few hundred rows a day need; Table storage is enough for "what happened" and "where is it now".
+- **One function app per environment:** separate identities, so dev could not touch prod's tables, at the cost of a second app, storage account and deployment. One app with two functions was chosen; both environments' data are in separate partitions and the processing refuses a message whose `site` doesn't match its queue.
+
+## Consequences
+- **Cost (East US, 11-30-2026):** Flex Consumption on-demand includes 250,000 executions and 100,000 GB-s free per month per paid subscription (the subscription is pay-as-you-go). A few hundred events a day is about 10,000 executions and 5,000 GB-s (each execution is billed at least 1 s at 0.5 GB), so expected **$0**. Storage and the capped logs are cents.
+- **Teardown:** deleting the function app, its plan, the host storage account, the workspace, Application Insights, the two tables and the two poison queues removes every charge of this module; the queues and the edge are unaffected (messages wait in the queues again).
+- **Order:** `shipmentevents` holds every event; `shipments` holds the newest by `occurred_at`. Events from one site's clock are compared with each other only, so clock skew between sites does not matter.
+- **Limits:** one identity serves both environments (separation is by queue and partition, not by identity); a poison message needs a person (runbook); there is no alert on the poison queues yet.

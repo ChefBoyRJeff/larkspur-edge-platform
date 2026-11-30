@@ -1,0 +1,41 @@
+[project]
+name = "larkspur-receiver"
+version = "0.1.0"
+description = "Azure Functions app that records the Larkspur sites' shipment events (ADR-0014)."
+authors = [
+    { name = "Jeff Jones" }
+]
+requires-python = ">=3.14"
+# Deployed with requirements.txt, exported from uv.lock (docs/runbooks/receiver.md).
+dependencies = [
+    "azure-data-tables>=12.6.0",
+    "azure-functions>=1.21.0",
+    "azure-identity>=1.19.0",
+]
+
+[tool.uv]
+# A function app, not a package: nothing to build or install.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = [".", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Azure SDK deprecation notices are theirs to fix; everything else fails the run.
+filterwarnings = ["error", "ignore::DeprecationWarning:azure"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
