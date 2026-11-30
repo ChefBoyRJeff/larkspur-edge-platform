@@ -19,7 +19,7 @@ Phase 2 adds the corporate-IT side of the site: a Windows server, an Active Dire
 - **A paid Windows Server licence:** no expiry, but a cost; not needed to learn and run the module.
 - **The domain controller directly on the Dell (no Hyper-V):** simpler, but the Dell could then host nothing else, and a domain controller is easier to rebuild as a VM.
 - **Datacenter edition:** chosen in setup, but the host installed as **Standard Evaluation** (both DISM and the registry report `ServerStandardEval`); the cause was not found. Standard's licence covers two VMs on the host, which fits this module (lark-dc01 plus one more). Reinstalling for Datacenter was not worth an hour.
-- **Joining the admin PC instead of lark-hv01:** the PC is a personal machine; joining it would put it under the lab domain's policies. lark-hv01 proves the same thing.
+- **Joining the admin PC instead of lark-hv01:** the PC is a personal machine; joining it would put it under the Larkspur domain's policies. lark-hv01 proves the same thing.
 
 ## Consequences
 - **Measured (11-28-2026):** promotion pre-check and forest creation succeeded; LDAP (389) and Kerberos (88) answer from the PC; through Pi-hole and the PC's NRPT rule, `ad.larkspur.home.arpa` and `lark-dc01.ad.larkspur.home.arpa` resolve to 192.168.1.52 and the domain controller's SRV record is found, while `track.larkspur.home.arpa` still resolves to 192.168.1.50. lark-hv01 joined the domain; signed in as `LARKSPUR\jeff.admin`, `Test-ComputerSecureChannel` is `True` and the locator finds lark-dc01.
