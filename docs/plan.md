@@ -58,7 +58,7 @@ Larkspur Logistics (fictional) opens a regional warehouse. Staff need shipment t
 | App: warehouse features | UNCG colours; customers, carriers, bins and dock doors; then a better shipment list, an operations dashboard, sample data and test users | Each released to dev, then prod, with tests and a migration where needed | Done 11-28-2026 (PRs #95–#100): both environments run sha-fb298a7; dev has 400 sample shipments and 6 test users, prod 200 and 4, none sent to Azure |
 | 2. Corporate IT | lark-hv01 (Dell 3620) as a Hyper-V host with a domain controller VM; Pi-hole forwards the domain | A machine joined to the domain (lark-hv01; the admin PC stays personal); names resolve both ways | Done 11-28-2026 (#103 and the docs PR): domain `ad.larkspur.home.arpa` on lark-dc01, lark-hv01 joined, ADR-0012 |
 | 3. Identity | Entra Connect; OIDC sign-in for Larkspur Track | Users sign in with their directory account; roles map from groups | Done 11-30-2026 (#105–#109): Connect Sync on lark-sync01 after Cloud Sync failed to register; Entra sign-in with roles from AD groups tested in dev and prod (admin, supervisor, clerk signed in; IT Support refused); ADR-0013 |
-| 4. Queue receiver | Azure Function reading the sync queues, deduplicating by event_id | Every event processed once; cost approved first | Planned |
+| 4. Queue receiver | Azure Function reading the sync queues, deduplicating by event_id | Every event processed once; cost approved first | In progress: cost approved 11-30-2026 (ADR-0014) |
 | 5. Release | Documents, drills and interview material for v2.0 | Tagged v2.0 | Planned |
 
 ## 6. Cost
@@ -66,6 +66,7 @@ Larkspur Logistics (fictional) opens a regional warehouse. Staff need shipment t
 - Azure (Data and Integration modules only): Blob backups + Storage Queue, estimated under $1/month; priced and approved before creation, with a budget alert.
   - Data (approved 11-25-2026): backup storage in rg-lark-edge-backup, about $0.15/month at most at live East US prices; $5 budget `budget-larkspur-edge-backup`.
   - Integration (approved 11-25-2026): sync queues in rg-lark-edge-integration, well under $0.05/month at live East US prices; $5 budget `budget-larkspur-edge-integration`.
+  - Queue receiver (approved 11-30-2026): Azure Functions Flex Consumption, tables, poison queues and capped logs in rg-lark-edge-integration; expected $0/month inside the free monthly grant, worst case under $0.50; covered by the same $5 budget (ADR-0014).
 
 ## 7. Risks and limitations
 | Risk | Mitigation |

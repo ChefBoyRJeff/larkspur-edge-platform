@@ -17,6 +17,7 @@ Each record explains one decision: the context, what was decided, the alternativ
 | [0011](0011-site-dns.md) | Pi-hole on lark-dns-01 for the site's names, reached from the admin PC through an NRPT rule | 11-27-2026 |
 | [0012](0012-active-directory.md) | Active Directory: Windows Server 2025 evaluation with Hyper-V on lark-hv01, domain controller VM lark-dc01 for ad.larkspur.home.arpa, DNS forwarded both ways with Pi-hole | 11-28-2026 |
 | [0013](0013-entra-identity.md) | Entra ID: Connect Sync (password hash sync, one OU) on lark-sync01 after Cloud Sync failed to register; OIDC sign-in with PKCE for Larkspur Track, roles from AD group IDs, password sign-in kept | 11-29-2026 |
+| [0014](0014-queue-receiver.md) | Queue receiver: Azure Functions Flex Consumption (Python 3.14, managed identity only) reads both queues; one row per event_id in Table storage, latest shipment state with ETag checks; bad messages kept in poison queues | 11-30-2026 |
 
 Later changes that came out of the Operations drills (Argo CD retries with the latest commit, the image tag check in CI, two Alertmanagers, Traefik retries) are recorded in `docs/plan.md`, "Decisions", and in the runbooks they affect. The Phase 2 node-loss drills are recorded in ADR-0010.
 
