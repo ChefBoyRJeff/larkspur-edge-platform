@@ -104,6 +104,18 @@ A message in `<queue>-poison` failed five times. Nothing is lost, but nothing re
 
 There is no alert on the poison queues yet (ADR-0014, limits); check them when the logs show `bad message`.
 
+## Receiver drill
+Run in **dev only**, after deploying new receiver code and every few months:
+```powershell
+./platform/drills/receiver-drill.ps1
+```
+It sends events for one made-up shipment (`DRILL-RX-<time>`) to the dev queue and checks that:
+- a newer event is applied;
+- an older event that arrives later is stored but doesn't change the shipment;
+- a repeat of an event changes nothing.
+
+It then sends a bad message, waits for it in the poison queue, moves it back with the procedure above, waits for it to return, and deletes it. It finishes with the receiver's log lines and `RESULT: PASS` or `FAIL`. It takes about 10 minutes; the made-up shipment and its 2 events stay in the dev tables. Both dev queues must be empty when it starts. The uplink drill (`docs/runbooks/sync.md`) covers the other half: events made while the site is offline reach this receiver.
+
 ## Cost
 Expected **$0 a month** (ADR-0014): Flex Consumption's free monthly grant (250,000 executions, 100,000 GB-s) covers a few hundred events a day by a wide margin; storage and the capped logs are cents. Check actual cost in **Cost Management → Cost analysis**, scoped to `rg-lark-edge-integration`. The budget emails at $2.50 and $5.
 
