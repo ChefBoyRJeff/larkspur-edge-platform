@@ -1,9 +1,12 @@
 # Prod environment (namespace larkspur-prod). Promote a release by changing image.tag to a tag
 # that has already run in dev.
 image:
-  tag: sha-fb298a7
+  tag: sha-1c41201
 environment: prod
 host: track.larkspur.home.arpa
 # Sends outbox events to Azure (needs larkspur-track-sync-credentials in the namespace).
 sync:
+  enabled: true
+# Sign-in with Entra ID (ADR-0013); needs the SealedSecret larkspur-track-entra.
+entra:
   enabled: true
