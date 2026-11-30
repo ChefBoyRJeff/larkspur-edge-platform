@@ -37,7 +37,10 @@ $account = @(az storage account list -g $group --query '[].name' -o tsv) | Where
 if (@($account).Count -ne 1) { throw "expected one integration storage account (stlarkint...) in $group, found: $account" }
 $app = @(az functionapp list -g $group --query '[].name' -o tsv) | Where-Object { $_ -like 'func-lark-rx-*' }
 if (-not $app) { throw "no receiver (func-lark-rx-...) in $group; deploy it first (docs/runbooks/receiver.md)" }
-if ((az functionapp show -g $group -n $app --query state -o tsv) -ne 'Running') { throw "$app is not running" }
+# On the Flex Consumption plan az returns the raw resource, so the state is under properties.
+$appInfo = az functionapp show -g $group -n $app -o json | ConvertFrom-Json
+$appState = if ($appInfo.properties.state) { $appInfo.properties.state } else { $appInfo.state }
+if ($appState -ne 'Running') { throw "$app is not running (state: '$appState')" }
 
 function Wait-Until([scriptblock]$Condition, [int]$Timeout = $TimeoutSeconds, [int]$Every = 5) {
     $t0 = Get-Date
