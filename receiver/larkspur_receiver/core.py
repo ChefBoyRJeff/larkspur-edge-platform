@@ -13,6 +13,11 @@ overwrite a newer one:
 Both steps run for every message, repeats included: if a first attempt stored the event but
 failed before updating the shipment, the retry finishes the job.
 
+Three event types arrive: `shipment.received`, `shipment.status_changed`, and
+`shipment.details_changed` (a supervisor corrected the consignee or destination; the status stays
+the same, so from_status equals to_status). Every event carries the shipment's full details, so
+each one simply brings the shipments row up to date.
+
 Nothing here talks to Azure; `Store` is implemented by `larkspur_receiver.tables`.
 """
 
@@ -25,7 +30,8 @@ from typing import Any, Literal, Protocol
 SCHEMA_VERSION = 1
 RECEIVED = "shipment.received"
 STATUS_CHANGED = "shipment.status_changed"
-EVENT_TYPES = (RECEIVED, STATUS_CHANGED)
+DETAILS_CHANGED = "shipment.details_changed"
+EVENT_TYPES = (RECEIVED, STATUS_CHANGED, DETAILS_CHANGED)
 SITES = ("larkspur-dev", "larkspur-prod")
 # The shipment's details that a message carries and the shipments table keeps.
 SHIPMENT_FIELDS = (
@@ -149,6 +155,9 @@ def parse(body: str, expected_site: str) -> Event:
     from_status = _optional_text(event.get("from_status"), "from_status")
     if (event_type == RECEIVED) != (from_status is None):
         raise BadMessage("from_status does not match event_type")
+    to_status = _text(event.get("to_status"), "to_status")
+    if event_type == DETAILS_CHANGED and from_status != to_status:
+        raise BadMessage("a details change must keep the status")
     details = {
         name: _optional_text(shipment.get(name), f"shipment.{name}") for name in SHIPMENT_FIELDS
     }
@@ -161,7 +170,7 @@ def parse(body: str, expected_site: str) -> Event:
         shipment_id=_uuid(shipment.get("id"), "shipment.id"),
         shipment=details,
         from_status=from_status,
-        to_status=_text(event.get("to_status"), "to_status"),
+        to_status=to_status,
         actor=_optional_text(event.get("actor"), "actor"),
         raw=event,
     )

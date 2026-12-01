@@ -49,6 +49,14 @@ class LocationKind(StrEnum):
     DOCK_DOOR = "dock_door"
 
 
+class EventKind(StrEnum):
+    """What a timeline entry records: a status change (receiving included) or an edit of the
+    shipment's details by a supervisor. An edit keeps the status, so its from and to are equal."""
+
+    STATUS = "status"
+    EDIT = "edit"
+
+
 # The customer every shipment received before customers existed belongs to (see the migration).
 UNASSIGNED_CUSTOMER = "Unassigned"
 
@@ -120,7 +128,8 @@ class Shipment(Base):
 
 
 class ShipmentEvent(Base):
-    """One status change. Rows are only ever added, never edited or deleted."""
+    """One timeline entry: a status change or an edit. Rows are only ever added, never edited or
+    deleted."""
 
     __tablename__ = "shipment_events"
 
@@ -128,9 +137,12 @@ class ShipmentEvent(Base):
     shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id"), index=True)
     from_status: Mapped[ShipmentStatus | None] = mapped_column(_status_type("from_status"))
     to_status: Mapped[ShipmentStatus] = mapped_column(_status_type("to_status"))
+    kind: Mapped[EventKind] = mapped_column(_text_enum(EventKind, "kind"), default=EventKind.STATUS)
+    # For an edit, the reason the supervisor gave.
     note: Mapped[str | None] = mapped_column(String(500))
-    # What the step recorded, for the timeline: "Bin A-03-2", "Dock door D2, carrier ...".
-    detail: Mapped[str | None] = mapped_column(String(200))
+    # What the step recorded, for the timeline: "Bin A-03-2", "Dock door D2, carrier ...", or an
+    # edit's old and new values (up to 120 + 200 characters each, plus labels).
+    detail: Mapped[str | None] = mapped_column(String(1000))
     # clock_timestamp(), not now(): now() is fixed for a whole transaction and would tie events.
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("clock_timestamp()")

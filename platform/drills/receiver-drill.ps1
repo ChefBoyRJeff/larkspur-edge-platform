@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
 Queue receiver drill (ADR-0014): proves the receiver stores each event once, never lets an older
-event overwrite a newer one, ignores a repeat, and keeps a bad message in the poison queue, where
-the runbook's move-back procedure works.
+event overwrite a newer one, ignores a repeat, applies a details change, and keeps a bad message in
+the poison queue, where the runbook's move-back procedure works.
 
 Steps, all on one made-up shipment (tracking number DRILL-RX-<time>) in the dev queue:
   1. newer first: a status_changed event (received -> stored); wait until it is stored and the
@@ -11,13 +11,15 @@ Steps, all on one made-up shipment (tracking number DRILL-RX-<time>) in the dev 
      shipments row must still say "stored" with the newer event as its last event;
   3. repeat: the status_changed event again, same event_id; the shipments row must not change and
      the shipment must still have exactly 2 events;
-  4. bad message: a body that is not an event; wait for it in the poison queue, check its content
+  4. details change: a details_changed event (stored -> stored, new destination), one minute newer;
+     the shipments row must show the new destination, still "stored", and the shipment 3 events;
+  5. bad message: a body that is not an event; wait for it in the poison queue, check its content
      and expiry;
-  5. move-back: the runbook's procedure puts it back on the queue; being bad, it must return to the
+  6. move-back: the runbook's procedure puts it back on the queue; being bad, it must return to the
      poison queue; then it is deleted (the runbook's procedure for junk);
-  6. the receiver's log lines for the drill, from Log Analytics (they can take a few minutes to
+  7. the receiver's log lines for the drill, from Log Analytics (they can take a few minutes to
      arrive; missing lines are reported, not a failure).
-The made-up shipment and its 2 events stay in the dev tables. Takes about 10 minutes. Dev only.
+The made-up shipment and its 3 events stay in the dev tables. Takes about 10 minutes. Dev only.
 See docs/runbooks/receiver.md. Not synced by Argo CD.
 #>
 param(
@@ -79,8 +81,9 @@ try {
     $tn = "DRILL-RX-$($start.ToUniversalTime().ToString('yyyyMMddHHmm'))"
     $newerId = [guid]::NewGuid().ToString()
     $olderId = [guid]::NewGuid().ToString()
+    $editId = [guid]::NewGuid().ToString()
     $now = $start.ToUniversalTime()
-    function New-EventJson([string]$EventId, [string]$Type, [datetime]$At, $From, [string]$To) {
+    function New-EventJson([string]$EventId, [string]$Type, [datetime]$At, $From, [string]$To, [string]$Destination = 'Drill bay') {
         [ordered]@{
             schema = 1
             site   = $site
@@ -89,7 +92,7 @@ try {
                 event_type  = $Type
                 occurred_at = $At.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'")
                 shipment    = [ordered]@{
-                    id = $shipId; tracking_number = $tn; consignee = 'Receiver drill'; destination = 'Drill bay'
+                    id = $shipId; tracking_number = $tn; consignee = 'Receiver drill'; destination = $Destination
                     customer = 'Receiver drill'; bin = $null; dock_door = $null; carrier = $null
                 }
                 from_status = $From
@@ -102,6 +105,7 @@ try {
     }
     $newer = New-EventJson $newerId 'shipment.status_changed' $now 'received' 'stored'
     $older = New-EventJson $olderId 'shipment.received' $now.AddMinutes(-1) $null 'received'
+    $edit = New-EventJson $editId 'shipment.details_changed' $now.AddMinutes(1) 'stored' 'stored' 'Drill bay 2'
     "drill shipment $tn ($shipId) on $queue via $app"
     $results = [ordered]@{}
 
@@ -132,7 +136,17 @@ try {
     $results['repeat changed nothing'] = $same
     "3. repeat of the newer event: queue empty $gone; shipments row unchanged $($after -eq $before); events for the shipment $($events.Count) (expected 2)"
 
-    # 4. A bad message ends in the poison queue, kept as it was sent.
+    # 4. A details change: new destination, same status.
+    $t = Get-Date
+    Send-Text $edit
+    $ok = Wait-Until { $s = Get-Shipment; $s -and $s.last_event_id -eq $editId }
+    $s = Get-Shipment
+    $events = @(Get-Events)
+    $applied = $ok -and $s.destination -eq 'Drill bay 2' -and $s.status -eq 'stored' -and $s.last_event_type -eq 'shipment.details_changed' -and $events.Count -eq 3
+    $results['details change applied, status kept'] = $applied
+    "4. details change (destination Drill bay -> Drill bay 2): $(if ($ok) { "applied in $(Get-Seconds $t) s" } else { 'NOT applied in time' }); destination $($s.destination), status $($s.status), events for the shipment $($events.Count) (expected 3)"
+
+    # 5. A bad message ends in the poison queue, kept as it was sent.
     $bad = "receiver drill $tn`: not an event"
     $t = Get-Date
     Send-Text $bad
@@ -140,9 +154,9 @@ try {
     $p = @(Get-Peek $poison)
     $decoded = if ($p.Count) { ConvertFrom-QueueContent $p[0].content } else { $null }
     $results['bad message in the poison queue, unchanged'] = $ok -and $p.Count -eq 1 -and $decoded.Text -eq $bad
-    "4. bad message: $(if ($ok) { "in $poison after $(Get-Seconds $t) s" } else { 'NOT in the poison queue in time' }); content $(if ($decoded.Text -eq $bad) { "matches what was sent ($($decoded.Encoding))" } else { 'differs from what was sent' }); expires $(if ($p.Count) { $p[0].expirationTime } else { '-' })"
+    "5. bad message: $(if ($ok) { "in $poison after $(Get-Seconds $t) s" } else { 'NOT in the poison queue in time' }); content $(if ($decoded.Text -eq $bad) { "matches what was sent ($($decoded.Encoding))" } else { 'differs from what was sent' }); expires $(if ($p.Count) { $p[0].expirationTime } else { '-' })"
 
-    # 5. The runbook's move-back procedure; a bad message returns to the poison queue.
+    # 6. The runbook's move-back procedure; a bad message returns to the poison queue.
     if ($p.Count -eq 1) {
         $m = @(az storage message get --queue-name $poison --visibility-timeout 300 @auth -o json --only-show-errors | ConvertFrom-Json)[0]
         az storage message put --queue-name $queue --content $m.content --time-to-live -1 @auth -o none --only-show-errors
@@ -154,21 +168,21 @@ try {
         $p = @(Get-Peek $poison)
         $again = if ($p.Count) { ConvertFrom-QueueContent $p[0].content } else { $null }
         $results['moved back, failed again, back in the poison queue unchanged'] = $ok -and $p.Count -eq 1 -and $again.Text -eq $bad
-        "5. moved back to $queue; $(if ($ok) { "back in $poison after $(Get-Seconds $t) s" } else { 'NOT back in time' }); content $(if ($again.Text -eq $bad) { 'still matches' } else { 'changed' })"
+        "6. moved back to $queue; $(if ($ok) { "back in $poison after $(Get-Seconds $t) s" } else { 'NOT back in time' }); content $(if ($again.Text -eq $bad) { 'still matches' } else { 'changed' })"
         if ($p.Count -eq 1) {
             $m = @(az storage message get --queue-name $poison --visibility-timeout 60 @auth -o json --only-show-errors | ConvertFrom-Json)[0]
             az storage message delete --queue-name $poison --id $m.id --pop-receipt $m.popReceipt @auth -o none --only-show-errors
             '   deleted from the poison queue (junk procedure)'
         }
     }
-    else { $results['moved back, failed again, back in the poison queue unchanged'] = $false; '5. skipped (no single poison message)' }
+    else { $results['moved back, failed again, back in the poison queue unchanged'] = $false; '6. skipped (no single poison message)' }
 }
 finally { Remove-Variable key, auth -ErrorAction SilentlyContinue }
 
-# 6. The receiver's log lines for the drill (Log Analytics; may lag a few minutes).
+# 7. The receiver's log lines for the drill (Log Analytics; may lag a few minutes).
 $workspace = az monitor log-analytics workspace show -g $group -n log-lark-edge-receiver --query customerId -o tsv
 $kql = "AppTraces | where TimeGenerated > ago(30m) | where Message has '$shipId' or Message startswith 'bad message' | order by TimeGenerated asc | project TimeGenerated, Message"
-'6. receiver log lines (Log Analytics):'
+'7. receiver log lines (Log Analytics):'
 $lines = @(az monitor log-analytics query -w $workspace --analytics-query $kql -o json --only-show-errors | ConvertFrom-Json)
 if ($LASTEXITCODE) { '   could not query Log Analytics (see the error above); use the portal query in docs/runbooks/receiver.md' }
 elseif (-not $lines.Count) { '   none yet (ingestion can take a few minutes); use the portal query in docs/runbooks/receiver.md' }

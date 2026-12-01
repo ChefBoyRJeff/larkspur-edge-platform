@@ -120,6 +120,18 @@ def test_a_sync_worker_message_parses() -> None:
     assert event.actor == "casey.holloway"
 
 
+def test_a_details_change_parses() -> None:
+    body = message(
+        event_type="shipment.details_changed",
+        from_status="shipped",
+        to_status="shipped",
+        detail="Destination: Dock 4, Charlotte NC → Charlotte NC",
+    )
+    event = parse(body, SITE)
+    assert event.event_type == "shipment.details_changed"
+    assert event.from_status == event.to_status == "shipped"
+
+
 def test_backfilled_events_without_the_later_fields_parse() -> None:
     body = event_body()
     for name in ("customer", "bin", "dock_door", "carrier"):
@@ -152,6 +164,13 @@ def test_a_message_for_the_other_site_is_refused() -> None:
         (message(occurred_at="2026-11-30T15:00:00"), "no time zone"),
         (message(to_status=""), "to_status is missing"),
         (message(from_status="received", event_type="shipment.received"), "does not match"),
+        (message(event_type="shipment.details_changed"), "does not match"),
+        (
+            message(
+                event_type="shipment.details_changed", from_status="stored", to_status="picked"
+            ),
+            "must keep the status",
+        ),
         (message(shipment={"id": SHIPMENT_ID}), "tracking_number is missing"),
         (message(actor=7), "actor is not text"),
     ],
@@ -227,6 +246,26 @@ def test_events_in_order_move_the_shipment_forward() -> None:
     )
     assert result.shipment == "updated"
     assert shipment(tables)["status"] == "stored"
+
+
+def test_a_details_change_updates_the_shipment_and_keeps_its_status() -> None:
+    tables = FakeTables()
+    process(message(), SITE, tables)
+    body = event_body(
+        event_type="shipment.details_changed",
+        from_status="received",
+        to_status="received",
+        at=T0 + timedelta(minutes=1),
+    )
+    body["event"]["shipment"]["destination"] = "Greensboro, NC"
+
+    result = process(json.dumps(body), SITE, tables)
+
+    assert result.shipment == "updated"
+    row = shipment(tables)
+    assert row["destination"] == "Greensboro, NC"
+    assert row["status"] == "received"
+    assert row["last_event_type"] == "shipment.details_changed"
 
 
 def test_an_older_event_arriving_late_does_not_go_backwards() -> None:

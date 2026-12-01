@@ -9,10 +9,19 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from larkspur_track.models import OutboxEvent, Shipment, ShipmentEvent, User
+from larkspur_track.models import EventKind, OutboxEvent, Shipment, ShipmentEvent, User
 
 RECEIVED = "shipment.received"
 STATUS_CHANGED = "shipment.status_changed"
+# A supervisor corrected the consignee or destination; the status is unchanged. The receiver
+# must accept this type before the app sends it (docs/runbooks/receiver.md).
+DETAILS_CHANGED = "shipment.details_changed"
+
+
+def event_type(event: ShipmentEvent) -> str:
+    if event.kind is EventKind.EDIT:
+        return DETAILS_CHANGED
+    return RECEIVED if event.from_status is None else STATUS_CHANGED
 
 
 def event_payload(shipment: Shipment, event: ShipmentEvent, actor: str | None) -> dict[str, Any]:
@@ -24,7 +33,7 @@ def event_payload(shipment: Shipment, event: ShipmentEvent, actor: str | None) -
     """
     return {
         "event_id": str(event.id),
-        "event_type": RECEIVED if event.from_status is None else STATUS_CHANGED,
+        "event_type": event_type(event),
         "occurred_at": event.occurred_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
         "shipment": {
             "id": str(shipment.id),

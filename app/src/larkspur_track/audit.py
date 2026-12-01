@@ -23,6 +23,7 @@ class AuditAction(StrEnum):
     SIGNED_OUT = "signed_out"
     SHIPMENT_RECEIVED = "shipment_received"
     SHIPMENT_ADVANCED = "shipment_advanced"
+    SHIPMENT_EDITED = "shipment_edited"
     USER_CREATED = "user_created"
     USER_ROLE_CHANGED = "user_role_changed"
     USER_DEACTIVATED = "user_deactivated"

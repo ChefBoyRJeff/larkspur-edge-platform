@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ shipment.tracking_number }} · Larkspur Track{% endblock %}
+{% block content %}
+<p><a href="/shipments/{{ shipment.id }}">&larr; Back to {{ shipment.tracking_number }}</a></p>
+<h1>Edit details: {{ shipment.tracking_number }} <span class="status {{ shipment.status }}">{{ shipment.status }}</span></h1>
+<p class="muted">The tracking number, customer, bin, dock door and carrier can't be edited here.
+The change and your reason are added to the shipment's timeline and sent to Azure.</p>
+{% if errors.form %}<p class="error">{{ errors.form }}</p>{% endif %}
+<form class="stack" method="post" action="/shipments/{{ shipment.id }}/edit">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="consignee">Consignee</label>
+  <input id="consignee" name="consignee" value="{{ values.consignee }}" required maxlength="120">
+  {% if errors.consignee %}<p class="error">{{ errors.consignee }}</p>{% endif %}
+
+  <label for="destination">Destination</label>
+  <input id="destination" name="destination" value="{{ values.destination }}" required maxlength="200">
+  {% if errors.destination %}<p class="error">{{ errors.destination }}</p>{% endif %}
+
+  <label for="reason">Reason for the change</label>
+  <textarea id="reason" name="reason" required maxlength="500">{{ values.reason }}</textarea>
+  {% if errors.reason %}<p class="error">{{ errors.reason }}</p>{% endif %}
+
+  <button type="submit">Save changes</button>
+</form>
+{% endblock %}

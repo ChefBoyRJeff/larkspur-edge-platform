@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import Date, Select, cast, func, or_, select
 from sqlalchemy.orm import Session
 
-from larkspur_track.models import Customer, Location, Shipment, ShipmentEvent
+from larkspur_track.models import Customer, EventKind, Location, Shipment, ShipmentEvent
 from larkspur_track.workflow import ShipmentStatus
 
 PAGE_SIZE = 25
@@ -111,6 +111,7 @@ def daily_flow(session: Session, zone: str, today: date, days: int = 14) -> list
         select(local_day, ShipmentEvent.to_status, func.count())
         .where(
             local_day >= first,
+            ShipmentEvent.kind == EventKind.STATUS,  # an edit is not another receipt or shipment
             ShipmentEvent.to_status.in_([ShipmentStatus.RECEIVED, ShipmentStatus.SHIPPED]),
         )
         .group_by(local_day, ShipmentEvent.to_status)
@@ -144,9 +145,47 @@ def activity_since(session: Session, start: datetime) -> dict[ShipmentStatus, in
     counts = dict.fromkeys(ShipmentStatus, 0)
     rows = session.execute(
         select(ShipmentEvent.to_status, func.count())
-        .where(ShipmentEvent.occurred_at >= start)
+        .where(ShipmentEvent.occurred_at >= start, ShipmentEvent.kind == EventKind.STATUS)
         .group_by(ShipmentEvent.to_status)
     )
     for status, count in rows:
         counts[status] = count
     return counts
+
+
+@dataclass(frozen=True)
+class Suggestions:
+    """Consignees and destinations to suggest on the receive form, most recent first: for each
+    customer (keyed by its id as text), and for all customers together."""
+
+    consignees: dict[str, list[str]]
+    destinations: dict[str, list[str]]
+    all_consignees: list[str]
+    all_destinations: list[str]
+
+
+def _add_once(values: list[str], value: str, limit: int) -> None:
+    if value not in values and len(values) < limit:
+        values.append(value)
+
+
+def receive_suggestions(
+    session: Session, *, recent: int = 1000, per_customer: int = 25, overall: int = 50
+) -> Suggestions:
+    """Suggestions taken from the `recent` latest shipments, current (possibly edited) values."""
+    rows = session.execute(
+        select(Shipment.customer_id, Shipment.consignee, Shipment.destination)
+        .order_by(Shipment.created_at.desc(), Shipment.tracking_number)
+        .limit(recent)
+    )
+    consignees: dict[str, list[str]] = {}
+    destinations: dict[str, list[str]] = {}
+    all_consignees: list[str] = []
+    all_destinations: list[str] = []
+    for customer_id, consignee, destination in rows:
+        key = str(customer_id)
+        _add_once(consignees.setdefault(key, []), consignee, per_customer)
+        _add_once(destinations.setdefault(key, []), destination, per_customer)
+        _add_once(all_consignees, consignee, overall)
+        _add_once(all_destinations, destination, overall)
+    return Suggestions(consignees, destinations, all_consignees, all_destinations)
