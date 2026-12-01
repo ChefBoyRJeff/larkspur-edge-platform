@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Larkspur Track image. Built in CI for linux/amd64 and linux/arm64 (see .github/workflows/image.yml).
 
-FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 # --- build stage: resolve and install locked dependencies into /app/.venv ---
 FROM python:3.14-slim-trixie AS build
