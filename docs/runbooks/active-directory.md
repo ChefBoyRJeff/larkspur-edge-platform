@@ -96,6 +96,15 @@ lark-dc01 holds the PDC emulator role, so it is the domain's time authority: lar
 w32tm /config "/manualpeerlist:time.windows.com,0x8 time.nist.gov,0x8" /syncfromflags:manual /reliable:yes /update
 Restart-Service w32time; w32tm /resync /rediscover
 ```
+**After a restart** the time service starts before lark-dc01's DNS answers, cannot look up its outside servers (Time-Service event 134, "No such host is known"), and waits 15 minutes, doubling, before retrying; meanwhile, as the reliable source, it serves its own clock to the domain (seen 12-01-2026: 2.7 s and 3.8 s off after two restarts). A scheduled task on lark-dc01, `\Larkspur\Time re-sync after start`, runs `w32tm /resync /rediscover` as SYSTEM 3 minutes after each start:
+```powershell
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\w32tm.exe" -Argument '/resync /rediscover'
+$trigger = New-ScheduledTaskTrigger -AtStartup; $trigger.Delay = 'PT3M'
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+Register-ScheduledTask -TaskPath '\Larkspur\' -TaskName 'Time re-sync after start' -Action $action -Trigger $trigger -Principal $principal -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 5)) -Force
+```
+Tested 12-01-2026 with a restart: booted 11:06:37, the task ran at 11:09:42 (result 0) and the time service synced to time.nist.gov the same second (event 35); 4 minutes later lark-dc01 was 0.3 s from time.windows.com. Remove with `Unregister-ScheduledTask -TaskPath '\Larkspur\' -TaskName 'Time re-sync after start' -Confirm:$false`.
+
 Check: `w32tm /query /source` on lark-dc01 shows `time.nist.gov,0x8` or `time.windows.com,0x8`; on the members it shows `lark-dc01.ad.larkspur.home.arpa`; `w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly` shows the offset (measured after the change: lark-dc01 0.8 s, lark-hv01 0.6 s, both closing; lark-sync01 closing from 11.7 s). Undo: `w32tm /config /syncfromflags:domhier /reliable:no /update` and restart the service. Needs outbound UDP 123.
 
 ## Windows Update
