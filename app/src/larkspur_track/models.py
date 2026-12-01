@@ -137,7 +137,13 @@ class ShipmentEvent(Base):
     shipment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shipments.id"), index=True)
     from_status: Mapped[ShipmentStatus | None] = mapped_column(_status_type("from_status"))
     to_status: Mapped[ShipmentStatus] = mapped_column(_status_type("to_status"))
-    kind: Mapped[EventKind] = mapped_column(_text_enum(EventKind, "kind"), default=EventKind.STATUS)
+    # The server default keeps writers that don't know this column (the release before edits,
+    # during a rollout or after a rollback) recording status changes correctly.
+    kind: Mapped[EventKind] = mapped_column(
+        _text_enum(EventKind, "kind"),
+        default=EventKind.STATUS,
+        server_default=EventKind.STATUS.value,
+    )
     # For an edit, the reason the supervisor gave.
     note: Mapped[str | None] = mapped_column(String(500))
     # What the step recorded, for the timeline: "Bin A-03-2", "Dock door D2, carrier ...", or an

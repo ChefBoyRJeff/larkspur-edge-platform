@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from conftest import MakeUser, SignedInClient
@@ -140,6 +140,24 @@ def test_an_edit_that_changes_nothing_is_refused_and_records_nothing(
 def test_editing_an_unknown_shipment_is_reported(db_session: Session) -> None:
     with pytest.raises(ShipmentNotFoundError):
         edit_shipment(db_session, uuid.UUID(int=0), consignee="A", destination="B", reason="C")
+
+
+def test_a_timeline_row_written_without_a_kind_is_a_status_change(db_session: Session) -> None:
+    """The release before edits doesn't know the kind column, and keeps serving during a rollout
+    and after a rollback: its rows must still be status changes."""
+    shipment = _new(db_session)
+    event_id = uuid.uuid4()
+
+    db_session.execute(
+        text(
+            "INSERT INTO shipment_events (id, shipment_id, from_status, to_status) "
+            "VALUES (:id, :shipment_id, 'received', 'stored')"
+        ),
+        {"id": event_id, "shipment_id": shipment.id},
+    )
+
+    kind = db_session.scalar(select(ShipmentEvent.kind).where(ShipmentEvent.id == event_id))
+    assert kind is EventKind.STATUS
 
 
 def test_edits_do_not_count_on_the_dashboard(
