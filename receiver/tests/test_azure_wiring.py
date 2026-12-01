@@ -117,11 +117,17 @@ def test_other_errors_are_raised(store: TableStore) -> None:
         store.add_event(parse(message(), SITE))
 
 
-def test_one_function_per_environment_queue() -> None:
+@pytest.fixture(scope="module")
+def functions() -> dict[str, Any]:
+    """The app's functions, indexed once: like the Functions host, get_functions() may run only
+    once per process (a second call reports every name as a duplicate)."""
     import function_app
 
-    functions = {f.get_function_name(): f for f in function_app.app.get_functions()}
-    assert set(functions) == {"receive_dev", "receive_prod"}
+    return {f.get_function_name(): f for f in function_app.app.get_functions()}
+
+
+def test_one_function_per_environment_queue(functions: dict[str, Any]) -> None:
+    assert set(functions) == {"receive_dev", "receive_prod", "check_poison"}
     for name, queue in (
         ("receive_dev", "larkspur-events-dev"),
         ("receive_prod", "larkspur-events-prod"),
@@ -130,3 +136,18 @@ def test_one_function_per_environment_queue() -> None:
         assert binding["type"] == "queueTrigger"
         assert binding["queueName"] == queue
         assert binding["connection"] == "EventsQueue"
+
+
+def test_the_azure_sdk_logs_only_warnings() -> None:
+    import logging
+
+    import function_app  # noqa: F401
+
+    http_log = logging.getLogger("azure.core.pipeline.policies.http_logging_policy")
+    assert http_log.getEffectiveLevel() == logging.WARNING
+
+
+def test_the_poison_check_runs_hourly(functions: dict[str, Any]) -> None:
+    binding = functions["check_poison"].get_bindings_dict()["bindings"][0]
+    assert binding["type"] == "timerTrigger"
+    assert binding["schedule"] == "0 7 * * * *"

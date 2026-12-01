@@ -19,6 +19,10 @@ param pythonVersion string = '3.14'
 @description('Most GB of logs Log Analytics accepts per day; data over the cap is dropped')
 param logsDailyCapGb string = '0.1'
 
+@secure()
+@description('healthchecks.io ping URL for the hourly poison-queue check; empty skips the check. deploy.ps1 carries the current value forward (or takes a new one with -SetPingUrl).')
+param poisonCheckPingUrl string = ''
+
 var suffix = uniqueString(resourceGroup().id)
 var queueNames = [
   'larkspur-events-dev'
@@ -195,6 +199,15 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
           name: 'EVENTS_TABLE_ENDPOINT'
           value: integration.properties.primaryEndpoints.table
         }
+        // The hourly poison-queue check (check_poison).
+        {
+          name: 'POISON_QUEUES'
+          value: join(map(queueNames, name => '${name}-poison'), ',')
+        }
+        {
+          name: 'POISON_CHECK_PING_URL'
+          value: poisonCheckPingUrl
+        }
       ]
     }
     functionAppConfig: {
@@ -242,6 +255,32 @@ resource ftpPolicy 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-
 
 // --- Least-privilege role assignments for the app's managed identity ---
 
+// Azure Functions reschedules a failed message with Update Message, which needs messages/write;
+// neither Queue Data Reader nor Message Processor has it (without it a failed message waits the
+// 10-minute default instead of visibilityTimeout). No built-in role has messages/write without
+// also clearing or deleting queues, so this custom role holds that one data action.
+resource messageUpdaterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
+  name: guid(resourceGroup().id, 'larkspur-receiver-queue-message-updater')
+  properties: {
+    roleName: 'Larkspur receiver queue message updater - ${resourceGroup().name}'
+    description: 'Update (and put) messages in a queue, so Azure Functions can reschedule a failed message. Nothing else.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: []
+        notActions: []
+        dataActions: [
+          'Microsoft.Storage/storageAccounts/queueServices/queues/messages/write'
+        ]
+        notDataActions: []
+      }
+    ]
+    assignableScopes: [
+      resourceGroup().id
+    ]
+  }
+}
+
 resource hostBlobOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(hostStorage.id, app.id, roles.blobDataOwner)
   scope: hostStorage
@@ -270,6 +309,19 @@ resource queueProcessors 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
     scope: queues[i]
     properties: {
       roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.queueMessageProcessor)
+      principalId: app.identity.principalId
+      principalType: 'ServicePrincipal'
+    }
+  }
+]
+
+resource queueUpdaters 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for i in range(0, length(queueNames)): {
+    name: guid(queues[i].id, app.id, messageUpdaterRole.name)
+    scope: queues[i]
+    properties: {
+      // The subscription-level ID, the form role assignments use for every role definition.
+      roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', messageUpdaterRole.name)
       principalId: app.identity.principalId
       principalType: 'ServicePrincipal'
     }

@@ -22,4 +22,4 @@ $result = az deployment sub create @common -o json | ConvertFrom-Json
 if ($LASTEXITCODE -or $result.properties.provisioningState -ne 'Succeeded') { throw 'deployment failed' }
 $result.properties.outputs | ConvertTo-Json -Depth 4
 '--- second what-if (expect no changes) ---'
-az deployment sub what-if @common --result-format ResourceIdOnly
+az deployment sub what-if @common

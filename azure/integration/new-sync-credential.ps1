@@ -26,8 +26,9 @@ if (-not (Test-Path $kubeseal)) { throw 'kubeseal was not found' }
 $controller = @('--controller-name', 'sealed-secrets-controller', '--controller-namespace', 'kube-system')
 
 # The queues' account; the queue receiver's own storage account (stlarkrx...) is in the same group.
-$account = az storage account list -g $group --query "[?starts_with(name,'stlarkint')].name" -o tsv
-if (-not $account) { throw "no integration storage account (stlarkint...) in $group; run azure/integration/deploy.ps1 first" }
+# Filtered in PowerShell: a JMESPath starts_with(...) breaks in cmd.exe, which runs az on Windows.
+$account = @(az storage account list -g $group --query '[].name' -o tsv) | Where-Object { $_ -like 'stlarkint*' }
+if (@($account).Count -ne 1) { throw "expected one integration storage account (stlarkint...) in $group, found: $account; run azure/integration/deploy.ps1 first" }
 $key = az storage account keys list -g $group -n $account --query '[0].value' -o tsv
 $auth = @('--account-name', $account, '--account-key', $key)
 $expiry = (Get-Date).ToUniversalTime().AddYears(1).ToString('yyyy-MM-ddTHH:mmZ')

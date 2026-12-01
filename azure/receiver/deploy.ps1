@@ -4,13 +4,16 @@ Deploys the queue receiver (ADR-0014) into rg-lark-edge-integration.
 
 Without -Code: the Azure resources in azure/receiver/main.bicep. Lint, validate (which checks
 Azure Policy), what-if, a confirmation, deploy, then a second what-if that should report no
-changes. Uses azure/receiver/main.bicepparam (no secrets in it).
+changes. Uses azure/receiver/main.bicepparam (no secrets in it). The poison check's
+healthchecks.io ping URL is carried forward from the app's settings; -SetPingUrl reads a new one
+from the clipboard instead (and clears the clipboard). It reaches Bicep through an environment
+variable for this run only.
 
 With -Code: zips receiver/ (function_app.py, host.json, requirements.txt and the
 larkspur_receiver package) and deploys it to the function app with a remote build, then lists
 the functions the app found. See docs/runbooks/receiver.md.
 #>
-param([switch]$Code)
+param([switch]$Code, [switch]$SetPingUrl)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $group = 'rg-lark-edge-integration'
@@ -19,18 +22,38 @@ $params = Join-Path $here 'main.bicepparam'
 $common = @('--resource-group', $group, '--template-file', $template, '--parameters', $params, '--name', 'lark-edge-receiver')
 
 if (-not $Code) {
-    az bicep lint --file $template
-    if ($LASTEXITCODE) { throw 'lint failed' }
-    az deployment group validate @common -o none
-    if ($LASTEXITCODE) { throw 'validation failed (see the error above; RequestDisallowedByPolicy names the policy)' }
-    az deployment group what-if @common
-    if ($LASTEXITCODE) { throw 'what-if failed' }
-    if ((Read-Host 'Deploy these changes? Type yes to continue') -ne 'yes') { 'Nothing deployed.'; return }
-    $result = az deployment group create @common -o json | ConvertFrom-Json
-    if ($LASTEXITCODE -or $result.properties.provisioningState -ne 'Succeeded') { throw 'deployment failed' }
-    $result.properties.outputs | ConvertTo-Json -Depth 4
-    '--- second what-if (expect no changes) ---'
-    az deployment group what-if @common --result-format ResourceIdOnly
+    if ($SetPingUrl) {
+        Read-Host 'Copy the ping URL of the receiver check in healthchecks.io, then press Enter' | Out-Null
+        $ping = Get-Clipboard -Raw
+        Set-Clipboard -Value ' '
+        $ping = "$ping".Trim()
+        if ($ping -notmatch '^https://hc-ping\.com/\S+$') { throw 'the clipboard does not hold a healthchecks.io ping URL (https://hc-ping.com/...); nothing deployed' }
+        'ping URL read from the clipboard (not shown); clipboard cleared'
+    }
+    else {
+        $ping = ''
+        if (@(az deployment group list -g $group --query '[].name' -o tsv) -contains 'lark-edge-receiver') {
+            $existing = az deployment group show -g $group -n lark-edge-receiver --query properties.outputs.functionAppName.value -o tsv
+            $ping = @(az functionapp config appsettings list -g $group -n $existing -o json | ConvertFrom-Json | Where-Object name -eq 'POISON_CHECK_PING_URL').value
+        }
+        "poison check ping URL: $(if ($ping) { 'kept from the app (not shown)' } else { 'none (the check is skipped; set one with -SetPingUrl)' })"
+    }
+    $env:LARKSPUR_POISON_PING_URL = "$ping"
+    try {
+        az bicep lint --file $template
+        if ($LASTEXITCODE) { throw 'lint failed' }
+        az deployment group validate @common -o none
+        if ($LASTEXITCODE) { throw 'validation failed (see the error above; RequestDisallowedByPolicy names the policy)' }
+        az deployment group what-if @common
+        if ($LASTEXITCODE) { throw 'what-if failed' }
+        if ((Read-Host 'Deploy these changes? Type yes to continue') -ne 'yes') { 'Nothing deployed.'; return }
+        $result = az deployment group create @common -o json | ConvertFrom-Json
+        if ($LASTEXITCODE -or $result.properties.provisioningState -ne 'Succeeded') { throw 'deployment failed' }
+        $result.properties.outputs | ConvertTo-Json -Depth 4
+        '--- second what-if (expect no changes) ---'
+        az deployment group what-if @common
+    }
+    finally { Remove-Item Env:LARKSPUR_POISON_PING_URL -ErrorAction SilentlyContinue }
     return
 }
 

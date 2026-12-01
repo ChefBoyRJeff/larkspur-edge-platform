@@ -61,14 +61,25 @@ function Wait-Until([scriptblock]$Condition, [int]$TimeoutSeconds, [int]$Every =
 # same outbox rows as the web pages). Prints the tracking numbers.
 $python = @'
 import sys
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from larkspur_track.db import get_engine
-from larkspur_track.services import advance_shipment, create_shipment
+from larkspur_track.models import Location, LocationKind
+from larkspur_track.services import StepDetails, advance_shipment, create_shipment
 from larkspur_track.workflow import ShipmentStatus
 
 prefix, first, count, advance = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "1"
 made = []
 with Session(get_engine()) as session:
+    # Storing needs a bin (warehouse features): use the first active bin.
+    bin_id = session.scalars(
+        select(Location.id)
+        .where(Location.kind == LocationKind.BIN, Location.is_active.is_(True))
+        .order_by(Location.code)
+        .limit(1)
+    ).first()
+    if advance and bin_id is None:
+        sys.exit("no active bin in this environment; add one on the Locations page first")
     for n in range(first, first + count):
         shipment = create_shipment(
             session,
@@ -79,7 +90,13 @@ with Session(get_engine()) as session:
         )
         session.commit()
         if advance:
-            advance_shipment(session, shipment.id, ShipmentStatus.STORED, note="uplink-cut drill")
+            advance_shipment(
+                session,
+                shipment.id,
+                ShipmentStatus.STORED,
+                note="uplink-cut drill",
+                details=StepDetails(bin_id=bin_id),
+            )
             session.commit()
         made.append(shipment.tracking_number)
 print(" ".join(made))
@@ -102,9 +119,11 @@ foreach ($name in 'root', $app) {
 }
 if (-not (kubectl get networkpolicy $policy -n $ns --ignore-not-found -o name)) { throw "$policy is missing in $ns before the drill" }
 # The integration account holds the queues; the receiver's own storage account is in the same group.
-$account = az storage account list -g $group --query "[?starts_with(name,'stlarkint')].name" -o tsv
-if (-not $account) { throw "the integration storage account (stlarkint...) was not found in $group" }
-$receiver = az functionapp list -g $group --query "[?starts_with(name,'func-lark-rx-')].name" -o tsv
+# Names are filtered in PowerShell: on Windows az is a .cmd file, and a JMESPath function such as
+# starts_with(...) reaches cmd.exe unquoted (no spaces) and breaks on its parentheses.
+$account = @(az storage account list -g $group --query '[].name' -o tsv) | Where-Object { $_ -like 'stlarkint*' }
+if (@($account).Count -ne 1) { throw "expected one integration storage account (stlarkint...) in $group, found: $account" }
+$receiver = @(az functionapp list -g $group --query '[].name' -o tsv) | Where-Object { $_ -like 'func-lark-rx-*' }
 "checking arrival in: $(if ($receiver) { "the receiver's shipmentevents table ($receiver)" } else { "queue $queue (no receiver deployed; the queue will be drained)" })"
 $baseline = Invoke-Sql 'select coalesce(max(id), 0) from outbox'
 $prefix = "DRILL-$((Get-Date).ToUniversalTime().ToString('yyyyMMddHHmm'))"
