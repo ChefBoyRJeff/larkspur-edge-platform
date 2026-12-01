@@ -1,5 +1,6 @@
 """Shipment operations: every status change goes through the workflow and adds a timeline event,
-which is also queued in the outbox for Azure (larkspur_track.outbox).
+which is also queued in the outbox for Azure (larkspur_track.outbox). Edits of the consignee and
+destination add a timeline event of their own, queued the same way.
 
 Functions flush but never commit; the caller (a page or a job) owns the transaction.
 """
@@ -11,7 +12,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from larkspur_track.catalog import unassigned_customer
-from larkspur_track.models import Carrier, Customer, Location, LocationKind, Shipment, ShipmentEvent
+from larkspur_track.models import (
+    Carrier,
+    Customer,
+    EventKind,
+    Location,
+    LocationKind,
+    Shipment,
+    ShipmentEvent,
+)
 from larkspur_track.outbox import enqueue
 from larkspur_track.workflow import ShipmentStatus, check_transition
 
@@ -22,6 +31,18 @@ class ShipmentNotFoundError(LookupError):
 
 class StepInputError(ValueError):
     """A step is missing what it must record (a customer, a bin, a dock door or a carrier)."""
+
+
+class NothingChangedError(ValueError):
+    """An edit gave the same consignee and destination the shipment already has."""
+
+
+@dataclass(frozen=True)
+class EditResult:
+    """The edit's timeline event, and which fields it changed ("consignee", "destination")."""
+
+    event: ShipmentEvent
+    changed: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -79,7 +100,11 @@ def create_shipment(
     )
     shipment.events.append(
         ShipmentEvent(
-            from_status=None, to_status=ShipmentStatus.RECEIVED, note=note, actor_user_id=actor_id
+            kind=EventKind.STATUS,
+            from_status=None,
+            to_status=ShipmentStatus.RECEIVED,
+            note=note,
+            actor_user_id=actor_id,
         )
     )
     session.add(shipment)
@@ -121,6 +146,7 @@ def advance_shipment(
         shipment.dock_door, shipment.carrier = door, carrier
         detail = f"Dock door {door.code}, carrier {carrier.name}"
     event = ShipmentEvent(
+        kind=EventKind.STATUS,
         from_status=shipment.status,
         to_status=target,
         note=note,
@@ -132,3 +158,51 @@ def advance_shipment(
     session.flush()
     enqueue(session, shipment, event)
     return event
+
+
+def edit_shipment(
+    session: Session,
+    shipment_id: uuid.UUID,
+    *,
+    consignee: str,
+    destination: str,
+    reason: str,
+    actor_id: uuid.UUID | None = None,
+) -> EditResult:
+    """Correct a shipment's consignee and destination, at any status.
+
+    The row is locked like a status change. The timeline event keeps the status (from and to are
+    the same), records the old and new values and the reason, and is queued for Azure.
+    """
+    statement = (
+        select(Shipment)
+        .where(Shipment.id == shipment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    shipment = session.execute(statement).scalar_one_or_none()
+    if shipment is None:
+        raise ShipmentNotFoundError(str(shipment_id))
+    changed: list[str] = []
+    lines: list[str] = []
+    if consignee != shipment.consignee:
+        changed.append("consignee")
+        lines.append(f"Consignee: {shipment.consignee} → {consignee}")
+    if destination != shipment.destination:
+        changed.append("destination")
+        lines.append(f"Destination: {shipment.destination} → {destination}")
+    if not changed:
+        raise NothingChangedError("Nothing changed.")
+    shipment.consignee, shipment.destination = consignee, destination
+    event = ShipmentEvent(
+        kind=EventKind.EDIT,
+        from_status=shipment.status,
+        to_status=shipment.status,
+        note=reason,
+        detail="; ".join(lines),
+        actor_user_id=actor_id,
+    )
+    shipment.events.append(event)
+    session.flush()
+    enqueue(session, shipment, event)
+    return EditResult(event, tuple(changed))

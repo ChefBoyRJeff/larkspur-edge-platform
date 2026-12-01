@@ -12,6 +12,7 @@
   {% if shipment.dock_door %}<dt>Dock door</dt><dd>{{ shipment.dock_door.code }}</dd>{% endif %}
   {% if shipment.carrier %}<dt>Carrier</dt><dd>{{ shipment.carrier.name }}</dd>{% endif %}
 </dl>
+{% if may_edit %}<p><a href="/shipments/{{ shipment.id }}/edit">Edit details</a></p>{% endif %}
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if next_status and not may_advance %}
@@ -59,7 +60,7 @@
   {% for event in shipment.events %}
     <tr>
       <td>{{ event.occurred_at | local_time }}</td>
-      <td>{% if event.from_status %}{{ event.from_status }} → {% endif %}{{ event.to_status }}</td>
+      <td>{% if event.kind == "edit" %}details edited{% else %}{% if event.from_status %}{{ event.from_status }} → {% endif %}{{ event.to_status }}{% endif %}</td>
       <td>{{ event.detail or "" }}</td>
       <td>{{ event.actor.display_name if event.actor else "" }}</td>
       <td>{{ event.note or "" }}</td>

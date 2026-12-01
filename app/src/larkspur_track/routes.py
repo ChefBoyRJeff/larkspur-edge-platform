@@ -14,7 +14,7 @@ from larkspur_track.audit import AuditAction, record_by
 from larkspur_track.auth import RoleRequired, SessionDep, SignedIn, require_signed_in
 from larkspur_track.catalog import carriers, customers, locations
 from larkspur_track.config import get_settings
-from larkspur_track.forms import clean_note, parse_shipment_form, parse_uuid
+from larkspur_track.forms import clean_note, parse_edit_form, parse_shipment_form, parse_uuid
 from larkspur_track.listing import ListRequest, parse_list_request, query_string, shipments_csv
 from larkspur_track.models import LocationKind, Shipment
 from larkspur_track.queries import (
@@ -25,15 +25,18 @@ from larkspur_track.queries import (
     daily_flow,
     export_shipments,
     oldest_waiting,
+    receive_suggestions,
     search_shipments,
 )
-from larkspur_track.roles import has_role
+from larkspur_track.roles import UserRole, has_role
 from larkspur_track.services import (
+    NothingChangedError,
     ShipmentNotFoundError,
     StepDetails,
     StepInputError,
     advance_shipment,
     create_shipment,
+    edit_shipment,
 )
 from larkspur_track.templating import render
 from larkspur_track.workflow import (
@@ -47,6 +50,9 @@ OUT_OF_DATE = (
     "This shipment had already moved on, so the page was out of date. "
     "It now shows the current status."
 )
+
+# Supervisors and admins may correct a shipment's consignee and destination, at any status.
+EDIT_ROLE = UserRole.SUPERVISOR
 
 # Every shipment page needs a signed-in user; POSTs also need the CSRF token (see auth.py).
 router = APIRouter(dependencies=[Depends(require_signed_in)])
@@ -81,6 +87,7 @@ def _detail(
         "next_status": following,
         "role_needed": role_needed_for(following) if following else None,
         "may_advance": following is not None and has_role(auth.role, role_needed_for(following)),
+        "may_edit": has_role(auth.role, EDIT_ROLE),
         "error": error,
     }
     return render(request, "shipments/detail.html", context, status_code)
@@ -184,6 +191,7 @@ def _new_page(
         "values": values,
         "errors": errors,
         "customers": customers(session, active_only=True),
+        "suggestions": receive_suggestions(session),
     }
     return render(request, "shipments/new.html", context, status_code)
 
@@ -302,4 +310,78 @@ def advance(
     except StepInputError as problem:
         session.rollback()
         return _detail(request, session, shipment_id, error=str(problem), status_code=422)
+    return RedirectResponse(f"/shipments/{shipment_id}", status_code=303)
+
+
+def _edit_page(
+    request: Request,
+    shipment: Shipment,
+    values: dict[str, str],
+    errors: dict[str, str],
+    status_code: int = 200,
+) -> HTMLResponse:
+    context = {"shipment": shipment, "values": values, "errors": errors}
+    return render(request, "shipments/edit.html", context, status_code)
+
+
+@router.get("/shipments/{shipment_id}/edit")
+def edit_details_page(
+    request: Request, shipment_id: uuid.UUID, session: SessionDep, auth: AuthDep
+) -> HTMLResponse:
+    if not has_role(auth.role, EDIT_ROLE):
+        raise RoleRequired(EDIT_ROLE)
+    shipment = session.get(Shipment, shipment_id)
+    if shipment is None:
+        return render(request, "not_found.html", {}, 404)
+    values = {"consignee": shipment.consignee, "destination": shipment.destination, "reason": ""}
+    return _edit_page(request, shipment, values, {})
+
+
+@router.post("/shipments/{shipment_id}/edit")
+def edit_details(
+    request: Request,
+    shipment_id: uuid.UUID,
+    session: SessionDep,
+    auth: AuthDep,
+    consignee: FormText = "",
+    destination: FormText = "",
+    reason: FormText = "",
+) -> Response:
+    if not has_role(auth.role, EDIT_ROLE):
+        raise RoleRequired(EDIT_ROLE)
+    shipment = session.get(Shipment, shipment_id)
+    if shipment is None:
+        return render(request, "not_found.html", {}, 404)
+    values = {"consignee": consignee, "destination": destination, "reason": reason}
+    data, errors = parse_edit_form(consignee, destination, reason)
+    if data is None:
+        return _edit_page(request, shipment, values, errors, 422)
+    try:
+        result = edit_shipment(
+            session,
+            shipment_id,
+            consignee=data.consignee,
+            destination=data.destination,
+            reason=data.reason,
+            actor_id=auth.user_id,
+        )
+        # The old and new values are on the shipment's timeline; the audit log names the fields.
+        tracking_number = result.event.shipment.tracking_number
+        record_by(
+            session,
+            request,
+            auth,
+            AuditAction.SHIPMENT_EDITED,
+            target_type="shipment",
+            target_id=shipment_id,
+            detail=f"{tracking_number}: changed {' and '.join(result.changed)}",
+        )
+        session.commit()
+    except ShipmentNotFoundError:
+        session.rollback()
+        return render(request, "not_found.html", {}, 404)
+    except NothingChangedError:
+        session.rollback()
+        errors = {"form": "Nothing changed: the consignee and destination are the same as before."}
+        return _edit_page(request, shipment, values, errors, 422)
     return RedirectResponse(f"/shipments/{shipment_id}", status_code=303)

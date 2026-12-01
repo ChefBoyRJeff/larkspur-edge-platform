@@ -23,11 +23,13 @@
   {% if errors.tracking_number %}<p class="error">{{ errors.tracking_number }}</p>{% endif %}
 
   <label for="consignee">Consignee</label>
-  <input id="consignee" name="consignee" value="{{ values.consignee }}" required maxlength="120">
+  <input id="consignee" name="consignee" value="{{ values.consignee }}" required maxlength="120"
+    list="consignee-suggestions-all" autocomplete="off">
   {% if errors.consignee %}<p class="error">{{ errors.consignee }}</p>{% endif %}
 
   <label for="destination">Destination</label>
-  <input id="destination" name="destination" value="{{ values.destination }}" required maxlength="200">
+  <input id="destination" name="destination" value="{{ values.destination }}" required maxlength="200"
+    list="destination-suggestions-all" autocomplete="off">
   {% if errors.destination %}<p class="error">{{ errors.destination }}</p>{% endif %}
 
   <label for="note">Note (optional)</label>
@@ -36,4 +38,37 @@
 
   <button type="submit">Save</button>
 </form>
+{# Suggestions from previous shipments; typing a new value is always allowed. #}
+<datalist id="consignee-suggestions-all">
+  {% for value in suggestions.all_consignees %}<option value="{{ value }}">{% endfor %}
+</datalist>
+<datalist id="destination-suggestions-all">
+  {% for value in suggestions.all_destinations %}<option value="{{ value }}">{% endfor %}
+</datalist>
+{% for customer_id, values in suggestions.consignees.items() %}
+<datalist id="consignee-suggestions-{{ customer_id }}">
+  {% for value in values %}<option value="{{ value }}">{% endfor %}
+</datalist>
+{% endfor %}
+{% for customer_id, values in suggestions.destinations.items() %}
+<datalist id="destination-suggestions-{{ customer_id }}">
+  {% for value in values %}<option value="{{ value }}">{% endfor %}
+</datalist>
+{% endfor %}
+<script>
+  // Narrow the suggestions to the chosen customer's previous shipments. Without this script
+  // the lists above still offer every customer's recent values.
+  (function () {
+    var customer = document.getElementById("customer_id");
+    if (!customer) { return; }
+    function narrow() {
+      var suffix = customer.value ? customer.value : "all";
+      ["consignee", "destination"].forEach(function (field) {
+        document.getElementById(field).setAttribute("list", field + "-suggestions-" + suffix);
+      });
+    }
+    customer.addEventListener("change", narrow);
+    narrow();
+  })();
+</script>
 {% endblock %}
