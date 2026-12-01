@@ -19,6 +19,10 @@ param pythonVersion string = '3.14'
 @description('Most GB of logs Log Analytics accepts per day; data over the cap is dropped')
 param logsDailyCapGb string = '0.1'
 
+@secure()
+@description('healthchecks.io ping URL for the hourly poison-queue check; empty skips the check. deploy.ps1 carries the current value forward (or takes a new one with -SetPingUrl).')
+param poisonCheckPingUrl string = ''
+
 var suffix = uniqueString(resourceGroup().id)
 var queueNames = [
   'larkspur-events-dev'
@@ -194,6 +198,15 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'EVENTS_TABLE_ENDPOINT'
           value: integration.properties.primaryEndpoints.table
+        }
+        // The hourly poison-queue check (check_poison).
+        {
+          name: 'POISON_QUEUES'
+          value: join(map(queueNames, name => '${name}-poison'), ',')
+        }
+        {
+          name: 'POISON_CHECK_PING_URL'
+          value: poisonCheckPingUrl
         }
       ]
     }

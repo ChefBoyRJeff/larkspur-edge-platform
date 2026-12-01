@@ -121,7 +121,7 @@ def test_one_function_per_environment_queue() -> None:
     import function_app
 
     functions = {f.get_function_name(): f for f in function_app.app.get_functions()}
-    assert set(functions) == {"receive_dev", "receive_prod"}
+    assert set(functions) == {"receive_dev", "receive_prod", "check_poison"}
     for name, queue in (
         ("receive_dev", "larkspur-events-dev"),
         ("receive_prod", "larkspur-events-prod"),
@@ -139,3 +139,12 @@ def test_the_azure_sdk_logs_only_warnings() -> None:
 
     http_log = logging.getLogger("azure.core.pipeline.policies.http_logging_policy")
     assert http_log.getEffectiveLevel() == logging.WARNING
+
+
+def test_the_poison_check_runs_hourly() -> None:
+    import function_app
+
+    functions = {f.get_function_name(): f for f in function_app.app.get_functions()}
+    binding = functions["check_poison"].get_bindings_dict()["bindings"][0]
+    assert binding["type"] == "timerTrigger"
+    assert binding["schedule"] == "0 7 * * * *"
