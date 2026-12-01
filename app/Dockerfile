@@ -4,7 +4,7 @@
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 # --- build stage: resolve and install locked dependencies into /app/.venv ---
-FROM python:3.14-slim-trixie AS build
+FROM python:3.15-slim-trixie AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -18,11 +18,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
-# Fail the build if the templates did not make it into the installed package.
-RUN test -f /app/.venv/lib/python3.14/site-packages/larkspur_track/templates/base.html
+# Fail the build if the templates did not make it into the installed package. The glob keeps the
+# check independent of the Python version; it must match exactly one installed copy.
+RUN set -- /app/.venv/lib/python3.*/site-packages/larkspur_track/templates/base.html \
+    && test "$#" -eq 1 && test -f "$1"
 
 # --- runtime stage: no uv, no build tools, non-root ---
-FROM python:3.14-slim-trixie AS runtime
+FROM python:3.15-slim-trixie AS runtime
 # Debian security fixes published after the python image was built. CI passes its run ID as
 # APT_REFRESH, so this layer is rebuilt on every run instead of reused from an older cache.
 ARG APT_REFRESH=local
