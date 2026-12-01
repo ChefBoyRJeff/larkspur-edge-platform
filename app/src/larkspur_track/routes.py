@@ -191,6 +191,7 @@ def _new_page(
         "values": values,
         "errors": errors,
         "customers": customers(session, active_only=True),
+        "dock_doors": locations(session, LocationKind.DOCK_DOOR, active_only=True),
         "suggestions": receive_suggestions(session),
     }
     return render(request, "shipments/new.html", context, status_code)
@@ -207,6 +208,7 @@ def receive_shipment(
     session: SessionDep,
     auth: AuthDep,
     customer_id: FormText = "",
+    receiving_dock_id: FormText = "",
     tracking_number: FormText = "",
     consignee: FormText = "",
     destination: FormText = "",
@@ -214,6 +216,7 @@ def receive_shipment(
 ) -> Response:
     values = {
         "customer_id": customer_id,
+        "receiving_dock_id": receiving_dock_id,
         "tracking_number": tracking_number,
         "consignee": consignee,
         "destination": destination,
@@ -223,7 +226,10 @@ def receive_shipment(
     customer = parse_uuid(customer_id)
     if customer is None:
         errors["customer_id"] = "Choose a customer."
-    if data is None or customer is None:
+    dock = parse_uuid(receiving_dock_id)
+    if dock is None:
+        errors["receiving_dock_id"] = "Choose the receiving dock."
+    if data is None or customer is None or dock is None:
         return _new_page(request, session, values, errors, 422)
     try:
         shipment = create_shipment(
@@ -234,6 +240,7 @@ def receive_shipment(
             note=data.note,
             actor_id=auth.user_id,
             customer_id=customer,
+            receiving_dock_id=dock,
         )
         shipment_id = shipment.id
         record_by(
@@ -248,7 +255,8 @@ def receive_shipment(
         session.commit()
     except StepInputError as problem:
         session.rollback()
-        return _new_page(request, session, values, {"customer_id": str(problem)}, 422)
+        errors = {problem.field or "customer_id": str(problem)}
+        return _new_page(request, session, values, errors, 422)
     except IntegrityError:
         session.rollback()
         errors = {"tracking_number": "A shipment with this tracking number already exists."}

@@ -18,6 +18,19 @@
   {% endif %}
   {% if errors.customer_id %}<p class="error">{{ errors.customer_id }}</p>{% endif %}
 
+  <label for="receiving_dock_id">Receiving dock</label>
+  {% if dock_doors %}
+  <select id="receiving_dock_id" name="receiving_dock_id" required>
+    <option value="">Choose the dock door it came in at</option>
+    {% for door in dock_doors %}
+    <option value="{{ door.id }}"{% if values.receiving_dock_id == door.id|string %} selected{% endif %}>{{ door.code }}</option>
+    {% endfor %}
+  </select>
+  {% else %}
+  <p class="muted">No dock doors yet. A supervisor adds them on the <a href="/setup">Setup</a> page.</p>
+  {% endif %}
+  {% if errors.receiving_dock_id %}<p class="error">{{ errors.receiving_dock_id }}</p>{% endif %}
+
   <label for="tracking_number">Tracking number</label>
   <input id="tracking_number" name="tracking_number" value="{{ values.tracking_number }}" required maxlength="40">
   {% if errors.tracking_number %}<p class="error">{{ errors.tracking_number }}</p>{% endif %}
