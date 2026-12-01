@@ -59,7 +59,7 @@ Larkspur Logistics (fictional) opens a regional warehouse. Staff need shipment t
 | 2. Corporate IT | lark-hv01 (Dell 3620) as a Hyper-V host with a domain controller VM; Pi-hole forwards the domain | A machine joined to the domain (lark-hv01; the admin PC stays personal); names resolve both ways | Done 11-28-2026 (#103 and the docs PR): domain `ad.larkspur.home.arpa` on lark-dc01, lark-hv01 joined, ADR-0012 |
 | 3. Identity | Entra Connect; OIDC sign-in for Larkspur Track | Users sign in with their directory account; roles map from groups | Done 11-30-2026 (#105–#109): Connect Sync on lark-sync01 after Cloud Sync failed to register; Entra sign-in with roles from AD groups tested in dev and prod (admin, supervisor, clerk signed in; IT Support refused); ADR-0013 |
 | 4. Queue receiver | Azure Function reading the sync queues, deduplicating by event_id | Every event processed once; cost approved first | Done 12-01-2026: cost approved 11-30-2026; receiver and uplink drills passed in dev; hourly poison check live (ADR-0014) |
-| 5. Release | Documents, drills and interview material for v2.0 | Tagged v2.0 | Planned |
+| 5. Release | Documents, drills and interview material for v2.0; Windows servers patched, IPv4 only, domain time from the internet; Pi-hole names for the Windows servers | Tagged v2.0 | Done 12-01-2026: v2.0.0 (docs/releases/v2.0.0.md) |
 
 ## 6. Cost
 - Edge site: $0 beyond electricity (about $4-5/month for the switch and Pis).
