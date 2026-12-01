@@ -18,8 +18,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
-# Fail the build if the templates did not make it into the installed package.
-RUN test -f /app/.venv/lib/python3.14/site-packages/larkspur_track/templates/base.html
+# Fail the build if the templates did not make it into the installed package. The glob keeps the
+# check independent of the Python version; it must match exactly one installed copy.
+RUN set -- /app/.venv/lib/python3.*/site-packages/larkspur_track/templates/base.html \
+    && test "$#" -eq 1 && test -f "$1"
 
 # --- runtime stage: no uv, no build tools, non-root ---
 FROM python:3.15-slim-trixie AS runtime
