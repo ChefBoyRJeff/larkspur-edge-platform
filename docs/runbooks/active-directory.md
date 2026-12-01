@@ -89,5 +89,29 @@ ipconfig /registerdns   # on lark-dc01 also: nltest /dsregdns
 ```
 Re-registering removed the old `AAAA` records within 30 seconds (none were left to delete by hand). Verified afterwards: each server's name, the domain and the domain controller's SRV record answer IPv4 only; `nltest /dsgetdc` finds lark-dc01 at 192.168.1.52; DNS, Kerberos, LDAP and SMB answer; lark-hv01's secure channel is `True` and it reaches the internet. To undo on one server: the same `Set-NetIPInterface` with `-RouterDiscovery Enabled` (and `-Dhcp Enabled` on lark-hv01).
 
+## Time
+lark-dc01 holds the PDC emulator role, so it is the domain's time authority: lark-hv01 and lark-sync01 take their time from it, and Kerberos sign-in fails if clocks drift more than 5 minutes apart. Its Hyper-V time synchronization is off (Microsoft's guidance for a virtual domain controller), so it needs an outside source. Until 12-01-2026 it had none ("Local CMOS Clock", 11.7 s off, Time-Service event 12); since then (Microsoft's documented setup for the PDC emulator):
+```powershell
+# On lark-dc01 (PowerShell Direct from lark-hv01)
+w32tm /config "/manualpeerlist:time.windows.com,0x8 time.nist.gov,0x8" /syncfromflags:manual /reliable:yes /update
+Restart-Service w32time; w32tm /resync /rediscover
+```
+Check: `w32tm /query /source` on lark-dc01 shows `time.nist.gov,0x8` or `time.windows.com,0x8`; on the members it shows `lark-dc01.ad.larkspur.home.arpa`; `w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly` shows the offset (measured after the change: lark-dc01 0.8 s, lark-hv01 0.6 s, both closing; lark-sync01 closing from 11.7 s). Undo: `w32tm /config /syncfromflags:domhier /reliable:no /update` and restart the service. Needs outbound UDP 123.
+
+## Windows Update
+Microsoft's update API does not install from a remote PowerShell session, so updates are run on each server: Settings → Windows Update on lark-hv01 and lark-sync01, `sconfig` option 6 (all quality updates) in lark-dc01's console (`vmconnect localhost lark-dc01`). Order: lark-sync01 (a restart only pauses the sync), then lark-dc01 (domain sign-ins and AD names stop for a few minutes), then lark-hv01 (its restart shuts down and restarts both VMs, which start 30 s after the host). Afterwards, from lark-hv01, compare each server's build (`CurrentBuild.UBR` under `HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion`) and run `dcdiag /q` on lark-dc01. On 12-01-2026 lark-dc01 was still on the installation media's build (26100.32230, January 2026) and was brought to 26100.33822 (KB5131079) like the other two.
+
+Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
+| Event | Meaning |
+|---|---|
+| KDC 7, blank account name, lookup type 0x108 | Known Windows Server 2025 issue; Microsoft says it can be ignored when the account name is blank |
+| KDC 19 and 29 (no certificate for smart card / PKINIT logon) | The domain has no certificate authority; something tried certificate sign-in (seen when lark-sync01 restarted); password Kerberos is unaffected |
+| WinRM 10149 / 10154 at start-up (`WSMAN/` SPNs) | Remoting uses the `HTTP/` class, which maps to the computer's `HOST/` SPN |
+| disk 32 (write cache) | Logged for the virtual disk at each start; see the storage note below |
+| DNS-Client 1014 at start-up | lark-dc01 asks its own DNS server before that server has started |
+| TPM-WMI 1040 (attestation) | About the VM's virtual TPM; nothing here uses device health attestation; cause not investigated |
+
+A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks and the AD database on its own virtual disk; lark-dc01 has one 60 GB dynamically expanding disk. Converting it needs the domain controller shut down; it is listed as a follow-up.
+
 ## Evaluation expiry
 lark-hv01's evaluation ends on **05-27-2027**; lark-dc01 was installed the same day. Check with `slmgr /dli` (as administrator). After expiry Windows shuts down every hour, so rebuild before then (steps above) or extend with `slmgr /rearm` (Microsoft Q&A says up to six times; not confirmed in Microsoft's documentation). A reminder is set for 04-26-2027.
