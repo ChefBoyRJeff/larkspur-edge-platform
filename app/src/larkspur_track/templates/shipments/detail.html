@@ -8,9 +8,8 @@
   <dt>Customer</dt><dd>{{ shipment.customer.name }}</dd>
   <dt>Consignee</dt><dd>{{ shipment.consignee }}</dd>
   <dt>Destination</dt><dd>{{ shipment.destination }}</dd>
-  {% if shipment.receiving_dock %}<dt>Received at dock</dt><dd>{{ shipment.receiving_dock.code }}</dd>{% endif %}
   {% if shipment.bin %}<dt>Bin</dt><dd>{{ shipment.bin.code }}</dd>{% endif %}
-  {% if shipment.dock_door %}<dt>Outbound dock door</dt><dd>{{ shipment.dock_door.code }}</dd>{% endif %}
+  {% if shipment.dock_door %}<dt>Dock door</dt><dd>{{ shipment.dock_door.code }}</dd>{% endif %}
   {% if shipment.carrier %}<dt>Carrier</dt><dd>{{ shipment.carrier.name }}</dd>{% endif %}
 </dl>
 {% if may_edit %}<p><a href="/shipments/{{ shipment.id }}/edit">Edit details</a></p>{% endif %}
@@ -31,7 +30,7 @@
     {% for bin in bins %}<option value="{{ bin.id }}">{{ bin.code }}</option>{% endfor %}
   </select>
   {% elif next_status == "picked" %}
-  <label for="dock_door_id">Outbound dock door</label>
+  <label for="dock_door_id">Dock door</label>
   <select id="dock_door_id" name="dock_door_id" required>
     <option value="">Choose a dock door</option>
     {% for door in dock_doors %}<option value="{{ door.id }}">{{ door.code }}</option>{% endfor %}
