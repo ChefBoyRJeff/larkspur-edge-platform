@@ -1,6 +1,6 @@
 # Dev environment (namespace larkspur-dev). Promote a release by changing image.tag.
 image:
-  tag: sha-1c41201
+  tag: sha-da56fa2
 environment: dev
 host: track-dev.larkspur.home.arpa
 # Sends outbox events to Azure (needs larkspur-track-sync-credentials in the namespace).
