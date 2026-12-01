@@ -59,6 +59,7 @@ About two hours. Order matters: the DNS steps assume the earlier ones.
    ```
 10. **Pi-hole:** `ansible-playbook playbooks/site.yml -K --limit lark-dns-01` (WSL, from `ansible/`). It forwards the domain and fails unless `lark-dc01.ad.larkspur.home.arpa` resolves to 192.168.1.52.
 11. **Accounts and join:** create `jeff.admin` in Domain Admins (`New-ADUser` with `-AccountPassword`, then `Add-ADGroupMember 'Domain Admins'`), then on lark-hv01 `Add-Computer -DomainName 'ad.larkspur.home.arpa' -Credential (LARKSPUR\jeff.admin)` and restart.
+12. **IPv4 only:** stop the servers taking public IPv6 addresses from the AT&T gateway (see "IPv6" below): on lark-hv01 `Set-NetIPInterface -InterfaceAlias 'vEthernet (LAN)' -AddressFamily IPv6 -RouterDiscovery Disabled -Dhcp Disabled`, and the same on lark-dc01's `Ethernet` adapter through PowerShell Direct; then `ipconfig /registerdns` on each.
 
 ## Check
 On lark-hv01, signed in as `LARKSPUR\jeff.admin`:
@@ -77,6 +78,16 @@ From the admin PC (through NRPT and Pi-hole): `Resolve-DnsName lark-dc01.ad.lark
 | `lark-dc01.ad.larkspur.home.arpa` does not exist, but the domain and SRV records do | The domain controller never registered its host record (it was promoted while its DNS pointed at Pi-hole) | `Register-DnsClient` on lark-dc01 (step 9) |
 | A record now exists on lark-dc01 but Pi-hole still says "does not exist" | Pi-hole cached the earlier "not found" answer for the zone's negative-cache time (3600 s; `dig` showed NXDOMAIN with 3155 s left) | Wait up to an hour, or `sudo systemctl restart pihole-FTL` on lark-dns-01 |
 | Domain lookups and sign-in fail for several minutes after the domain controller restarts | Active Directory is still starting; DNS logs event 4013 until it is ready | Wait; check `Get-WinEvent -LogName 'DNS Server' -MaxEvents 5` |
+
+## IPv6
+The site is IPv4 only (fixed addresses, names in Pi-hole). The AT&T gateway hands out public IPv6 addresses (router advertisements, and DHCPv6), and lark-dc01 and lark-sync01 had published theirs in AD DNS. On 12-01-2026 automatic IPv6 addresses were turned off on all three Windows servers; IPv6 itself stays enabled with link-local addresses only (Microsoft advises against disabling IPv6 on Windows):
+```powershell
+# lark-hv01 (local); lark-dc01 and lark-sync01 through PowerShell Direct, adapter 'Ethernet'
+Set-NetIPInterface -InterfaceAlias 'vEthernet (LAN)' -AddressFamily IPv6 -RouterDiscovery Disabled -Dhcp Disabled
+Get-NetIPAddress -InterfaceAlias 'vEthernet (LAN)' -AddressFamily IPv6 | Where-Object { $_.PrefixOrigin -in 'RouterAdvertisement', 'Dhcp' } | Remove-NetIPAddress -Confirm:$false
+ipconfig /registerdns   # on lark-dc01 also: nltest /dsregdns
+```
+Re-registering removed the old `AAAA` records within 30 seconds (none were left to delete by hand). Verified afterwards: each server's name, the domain and the domain controller's SRV record answer IPv4 only; `nltest /dsgetdc` finds lark-dc01 at 192.168.1.52; DNS, Kerberos, LDAP and SMB answer; lark-hv01's secure channel is `True` and it reaches the internet. To undo on one server: the same `Set-NetIPInterface` with `-RouterDiscovery Enabled` (and `-Dhcp Enabled` on lark-hv01).
 
 ## Evaluation expiry
 lark-hv01's evaluation ends on **05-27-2027**; lark-dc01 was installed the same day. Check with `slmgr /dli` (as administrator). After expiry Windows shuts down every hour, so rebuild before then (steps above) or extend with `slmgr /rearm` (Microsoft Q&A says up to six times; not confirmed in Microsoft's documentation). A reminder is set for 04-26-2027.

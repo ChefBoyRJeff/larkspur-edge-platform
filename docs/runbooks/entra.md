@@ -122,6 +122,7 @@ Before it expires, or at once if it was exposed:
    - Remote Desktop with Network Level Authentication, from the LAN only.
    - Execution policy RemoteSigned.
    - TLS 1.2 and the .NET strong-crypto registry keys.
+   - IPv4 only: `Set-NetIPInterface -InterfaceAlias Ethernet -AddressFamily IPv6 -RouterDiscovery Disabled -Dhcp Disabled`, then `ipconfig /registerdns` (`docs/runbooks/active-directory.md`, IPv6).
 4. **Download Connect Sync** from the Entra admin center (**Entra ID → Entra Connect → Get started → Manage**); Microsoft offers the installer only there. Run a custom install with the settings in ADR-0013.
 
 **Entra Cloud Sync was tried first and failed to register** (ADR-0013). Don't install its provisioning agent on lark-sync01 next to Connect Sync.
