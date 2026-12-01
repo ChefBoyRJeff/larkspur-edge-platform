@@ -147,7 +147,7 @@ try {
         $m = @(az storage message get --queue-name $poison --visibility-timeout 300 @auth -o json --only-show-errors | ConvertFrom-Json)[0]
         az storage message put --queue-name $queue --content $m.content --time-to-live -1 @auth -o none --only-show-errors
         if ($LASTEXITCODE) { throw 'move-back: put failed' }
-        az storage message delete --queue-name $poison --id $m.id --pop-receipt $m.popReceipt @auth --only-show-errors
+        az storage message delete --queue-name $poison --id $m.id --pop-receipt $m.popReceipt @auth -o none --only-show-errors
         if ($LASTEXITCODE) { throw 'move-back: delete failed' }
         $t = Get-Date
         $ok = Wait-Until { (Get-Peek $poison).Count -ge 1 }
@@ -157,7 +157,7 @@ try {
         "5. moved back to $queue; $(if ($ok) { "back in $poison after $(Get-Seconds $t) s" } else { 'NOT back in time' }); content $(if ($again.Text -eq $bad) { 'still matches' } else { 'changed' })"
         if ($p.Count -eq 1) {
             $m = @(az storage message get --queue-name $poison --visibility-timeout 60 @auth -o json --only-show-errors | ConvertFrom-Json)[0]
-            az storage message delete --queue-name $poison --id $m.id --pop-receipt $m.popReceipt @auth --only-show-errors
+            az storage message delete --queue-name $poison --id $m.id --pop-receipt $m.popReceipt @auth -o none --only-show-errors
             '   deleted from the poison queue (junk procedure)'
         }
     }
