@@ -61,14 +61,25 @@ function Wait-Until([scriptblock]$Condition, [int]$TimeoutSeconds, [int]$Every =
 # same outbox rows as the web pages). Prints the tracking numbers.
 $python = @'
 import sys
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from larkspur_track.db import get_engine
-from larkspur_track.services import advance_shipment, create_shipment
+from larkspur_track.models import Location, LocationKind
+from larkspur_track.services import StepDetails, advance_shipment, create_shipment
 from larkspur_track.workflow import ShipmentStatus
 
 prefix, first, count, advance = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "1"
 made = []
 with Session(get_engine()) as session:
+    # Storing needs a bin (warehouse features): use the first active bin.
+    bin_id = session.scalars(
+        select(Location.id)
+        .where(Location.kind == LocationKind.BIN, Location.is_active.is_(True))
+        .order_by(Location.code)
+        .limit(1)
+    ).first()
+    if advance and bin_id is None:
+        sys.exit("no active bin in this environment; add one on the Locations page first")
     for n in range(first, first + count):
         shipment = create_shipment(
             session,
@@ -79,7 +90,13 @@ with Session(get_engine()) as session:
         )
         session.commit()
         if advance:
-            advance_shipment(session, shipment.id, ShipmentStatus.STORED, note="uplink-cut drill")
+            advance_shipment(
+                session,
+                shipment.id,
+                ShipmentStatus.STORED,
+                note="uplink-cut drill",
+                details=StepDetails(bin_id=bin_id),
+            )
             session.commit()
         made.append(shipment.tracking_number)
 print(" ".join(made))
