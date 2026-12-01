@@ -6,6 +6,7 @@ Pi-hole on `lark-dns-01` (192.168.1.202, Raspberry Pi 4) answers DNS for the sit
 |---|---|
 | track, track-dev, grafana, test, k3s-api `.larkspur.home.arpa` | 192.168.1.50 (kube-vip shared address) |
 | lark-sw01, lark-k3s-01..03, lark-dns-01 `.larkspur.home.arpa` | the device's fixed address |
+| lark-hv01, lark-dc01, lark-sync01 `.larkspur.home.arpa` | 192.168.1.51, .52, .53 (the Windows servers; they also register themselves in `ad.larkspur.home.arpa`) |
 
 The records and upstreams live in `ansible/roles/pihole/defaults/main.yml`. To add or change one, edit that list and rerun the playbook; Ansible sets them with `pihole-FTL --config`, which applies them without a restart. Do not change them in the web interface: the next run puts the list back.
 
@@ -14,7 +15,7 @@ WSL, from `ansible/`:
 ```bash
 ansible-playbook playbooks/site.yml -K --limit lark-dns-01
 ```
-The first run downloads the official installer and runs it unattended (a few minutes). Every run ends by asking Pi-hole for `track.larkspur.home.arpa` and fails unless it answers 192.168.1.50.
+The first run downloads the official installer and runs it unattended (a few minutes). Every run ends by asking Pi-hole for `track.larkspur.home.arpa`, `lark-dc01.ad.larkspur.home.arpa` and `lark-hv01.larkspur.home.arpa`, and fails unless each answers its expected address.
 
 ## Set the web password
 The installer sets a random password and the playbook does not print it. Create one in the password manager, then:

@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/ChefBoyRJeff/larkspur-edge-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/ChefBoyRJeff/larkspur-edge-platform/actions/workflows/ci.yml)
 
-**Larkspur Track**: an offline-first shipment tracking system for a (fictional) Larkspur Logistics regional warehouse, running on a three-server **k3s** Kubernetes cluster of Raspberry Pis that survives losing any one node, built and operated with production practices: Ansible, GitHub Actions, Argo CD (GitOps), cert-manager, Sealed Secrets, CloudNativePG, Prometheus/Grafana, and Azure for off-site backups and sync.
+**Larkspur Track**: an offline-first shipment tracking system for a (fictional) Larkspur Logistics regional warehouse, running on a three-server **k3s** Kubernetes cluster of Raspberry Pis that survives losing any one node, built and operated with production practices: Ansible, GitHub Actions, Argo CD (GitOps), cert-manager, Sealed Secrets, CloudNativePG, Prometheus/Grafana, and Azure for off-site backups, sync and a serverless queue receiver. A Windows Server 2025 Hyper-V host runs the site's Active Directory, synced to Microsoft Entra ID for single sign-on.
 
-> **Status:** v1.0.0 released ([release notes](docs/releases/v1.0.0.md)). Phase 2, Module 1 (high availability and site DNS) done. See [docs/plan.md](docs/plan.md).
+> **Status:** v2.0.0 released ([release notes](docs/releases/v2.0.0.md); [v1.0.0](docs/releases/v1.0.0.md)). Phase 2 is done: high availability, site DNS, Active Directory with Entra ID sign-in, and the Azure queue receiver. See [docs/plan.md](docs/plan.md).
 
 | Host | Hardware | Role |
 |---|---|---|
@@ -13,6 +13,9 @@
 | lark-k3s-02 | Raspberry Pi 5, 8 GB | k3s server (etcd) + workloads |
 | lark-k3s-03 | Raspberry Pi 4, 4 GB | k3s server (etcd) + workloads |
 | lark-dns-01 | Raspberry Pi 4, 4 GB | Pi-hole: DNS for `larkspur.home.arpa` |
+| lark-hv01 | Dell 3620, Windows Server 2025 | Hyper-V host (192.168.1.51), domain member |
+| lark-dc01 | VM on lark-hv01, Server Core | Domain controller and DNS for `ad.larkspur.home.arpa` (192.168.1.52) |
+| lark-sync01 | VM on lark-hv01 | Microsoft Entra Connect Sync (192.168.1.53) |
 | (shared address) | 192.168.1.50 | Kubernetes API and the sites, held by kube-vip on one server at a time |
 
 ## Architecture
@@ -26,6 +29,7 @@ flowchart LR
   end
 
   gh[("GitHub<br/>larkspur-edge-platform")]
+  entra[("Microsoft Entra ID")]
   blob[("Azure Blob Storage<br/>rg-lark-edge-backup")]
   queue[("Azure Storage Queue<br/>rg-lark-edge-integration")]
   receiver["Queue receiver<br/>Azure Functions (Flex Consumption)"]
@@ -40,6 +44,10 @@ flowchart LR
       n3["lark-k3s-03<br/>Pi 4"]
     end
     dns["lark-dns-01<br/>Pi-hole"]
+    subgraph HV["lark-hv01 (Hyper-V)"]
+      dc["lark-dc01<br/>AD DS + DNS"]
+      sync01["lark-sync01<br/>Entra Connect Sync"]
+    end
     subgraph K3S["k3s cluster"]
       argocd["Argo CD<br/>app-of-apps, self-managed"]
       cm["cert-manager<br/>larkspur-ca issuer"]
@@ -90,6 +98,10 @@ flowchart LR
   wsl -->|"SSH"| n3
   wsl -->|"SSH: Pi-hole role"| dns
   browser -->|"*.larkspur.home.arpa names (NRPT)"| dns
+  dns -->|"ad.larkspur.home.arpa"| dc
+  sync01 -->|"users and groups every 30 min"| entra
+  devapp -->|"OIDC sign-in, roles from AD groups"| entra
+  prodapp -->|"OIDC sign-in"| entra
   browser -->|"HTTPS"| traefik
   traefik -->|"track-dev.larkspur.home.arpa"| devapp
   traefik -->|"track.larkspur.home.arpa"| prodapp
@@ -118,7 +130,7 @@ Pi-hole on lark-dns-01 answers for `larkspur.home.arpa` (the sites at 192.168.1.
 The two Pi 5s report their power use from the board's power chip (current and voltage per rail, every 30 s) to Prometheus; the Grafana dashboard "Site power (Pi 5)" shows watts, energy per day and the 5 V supply. It counts only the measured rails, so a wall meter reads more; the Pi 4s have no sensor. See [docs/runbooks/power.md](docs/runbooks/power.md).
 
 ## Corporate IT (Active Directory and Entra ID)
-`lark-hv01` (a Dell 3620, 192.168.1.51) runs Windows Server 2025 with Hyper-V; its VM `lark-dc01` (192.168.1.52) is the domain controller and DNS server for `ad.larkspur.home.arpa`. Pi-hole forwards that domain to it, and it forwards everything else back to Pi-hole, so names resolve both ways; lark-hv01 is joined to the domain. Both run free 180-day evaluations (ending 05-27-2027). Design: [ADR-0012](docs/adr/0012-active-directory.md); build, checks and repairs: [docs/runbooks/active-directory.md](docs/runbooks/active-directory.md).
+`lark-hv01` (a Dell 3620, 192.168.1.51) runs Windows Server 2025 with Hyper-V; its VM `lark-dc01` (192.168.1.52) is the domain controller and DNS server for `ad.larkspur.home.arpa`. Pi-hole forwards that domain to it, and it forwards everything else back to Pi-hole, so names resolve both ways; lark-hv01 is joined to the domain. Both run free 180-day evaluations (ending 05-27-2027). The Windows servers use IPv4 only (automatic IPv6 addresses from the ISP's gateway turned off), and lark-dc01, the domain's time authority, takes its time from time.windows.com and time.nist.gov (re-synced 3 minutes after each restart by a scheduled task); all three run the same patched build (26100.33822, KB5131079 on 12-01-2026). Design: [ADR-0012](docs/adr/0012-active-directory.md); build, checks and repairs: [docs/runbooks/active-directory.md](docs/runbooks/active-directory.md).
 
 A second VM, `lark-sync01` (192.168.1.53), runs Microsoft Entra Connect Sync: every 30 minutes it copies the users and groups in `OU=Larkspur Users` to Entra ID, with password hash sync, so people use the same password at Microsoft. Admin accounts stay out of the cloud. Larkspur Track offers **Sign in with your Larkspur account** (OpenID Connect with PKCE): the role comes from the user's AD group (Larkspur Track Admins, Supervisors or Clerks) at each sign-in, and anyone in none of them is refused. Password sign-in stays for when the internet is down. Entra Cloud Sync was tried first and failed to register, which ADR-0013 records. Design: [ADR-0013](docs/adr/0013-entra-identity.md); setup, access changes, secret rotation and troubleshooting: [docs/runbooks/entra.md](docs/runbooks/entra.md).
 

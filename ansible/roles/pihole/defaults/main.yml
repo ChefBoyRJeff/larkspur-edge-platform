@@ -17,6 +17,10 @@ pihole_settings:
     - "192.168.1.200 lark-k3s-02.larkspur.home.arpa"
     - "192.168.1.201 lark-k3s-03.larkspur.home.arpa"
     - "192.168.1.202 lark-dns-01.larkspur.home.arpa"
+    # The Windows servers (also registered by themselves in ad.larkspur.home.arpa).
+    - "192.168.1.51 lark-hv01.larkspur.home.arpa"
+    - "192.168.1.52 lark-dc01.larkspur.home.arpa"
+    - "192.168.1.53 lark-sync01.larkspur.home.arpa"
   # Write the query database to the SD card hourly instead of every minute.
   database.DBinterval: 3600
   # The Active Directory domain is answered by its domain controller (lark-dc01 on lark-hv01);
@@ -29,3 +33,4 @@ pihole_settings:
 pihole_checks:
   track.larkspur.home.arpa: 192.168.1.50
   lark-dc01.ad.larkspur.home.arpa: 192.168.1.52
+  lark-hv01.larkspur.home.arpa: 192.168.1.51

@@ -59,6 +59,7 @@ About two hours. Order matters: the DNS steps assume the earlier ones.
    ```
 10. **Pi-hole:** `ansible-playbook playbooks/site.yml -K --limit lark-dns-01` (WSL, from `ansible/`). It forwards the domain and fails unless `lark-dc01.ad.larkspur.home.arpa` resolves to 192.168.1.52.
 11. **Accounts and join:** create `jeff.admin` in Domain Admins (`New-ADUser` with `-AccountPassword`, then `Add-ADGroupMember 'Domain Admins'`), then on lark-hv01 `Add-Computer -DomainName 'ad.larkspur.home.arpa' -Credential (LARKSPUR\jeff.admin)` and restart.
+12. **IPv4 only:** stop the servers taking public IPv6 addresses from the AT&T gateway (see "IPv6" below): on lark-hv01 `Set-NetIPInterface -InterfaceAlias 'vEthernet (LAN)' -AddressFamily IPv6 -RouterDiscovery Disabled -Dhcp Disabled`, and the same on lark-dc01's `Ethernet` adapter through PowerShell Direct; then `ipconfig /registerdns` on each.
 
 ## Check
 On lark-hv01, signed in as `LARKSPUR\jeff.admin`:
@@ -77,6 +78,49 @@ From the admin PC (through NRPT and Pi-hole): `Resolve-DnsName lark-dc01.ad.lark
 | `lark-dc01.ad.larkspur.home.arpa` does not exist, but the domain and SRV records do | The domain controller never registered its host record (it was promoted while its DNS pointed at Pi-hole) | `Register-DnsClient` on lark-dc01 (step 9) |
 | A record now exists on lark-dc01 but Pi-hole still says "does not exist" | Pi-hole cached the earlier "not found" answer for the zone's negative-cache time (3600 s; `dig` showed NXDOMAIN with 3155 s left) | Wait up to an hour, or `sudo systemctl restart pihole-FTL` on lark-dns-01 |
 | Domain lookups and sign-in fail for several minutes after the domain controller restarts | Active Directory is still starting; DNS logs event 4013 until it is ready | Wait; check `Get-WinEvent -LogName 'DNS Server' -MaxEvents 5` |
+
+## IPv6
+The site is IPv4 only (fixed addresses, names in Pi-hole). The AT&T gateway hands out public IPv6 addresses (router advertisements, and DHCPv6), and lark-dc01 and lark-sync01 had published theirs in AD DNS. On 12-01-2026 automatic IPv6 addresses were turned off on all three Windows servers; IPv6 itself stays enabled with link-local addresses only (Microsoft advises against disabling IPv6 on Windows):
+```powershell
+# lark-hv01 (local); lark-dc01 and lark-sync01 through PowerShell Direct, adapter 'Ethernet'
+Set-NetIPInterface -InterfaceAlias 'vEthernet (LAN)' -AddressFamily IPv6 -RouterDiscovery Disabled -Dhcp Disabled
+Get-NetIPAddress -InterfaceAlias 'vEthernet (LAN)' -AddressFamily IPv6 | Where-Object { $_.PrefixOrigin -in 'RouterAdvertisement', 'Dhcp' } | Remove-NetIPAddress -Confirm:$false
+ipconfig /registerdns   # on lark-dc01 also: nltest /dsregdns
+```
+Re-registering removed the old `AAAA` records within 30 seconds (none were left to delete by hand). Verified afterwards: each server's name, the domain and the domain controller's SRV record answer IPv4 only; `nltest /dsgetdc` finds lark-dc01 at 192.168.1.52; DNS, Kerberos, LDAP and SMB answer; lark-hv01's secure channel is `True` and it reaches the internet. To undo on one server: the same `Set-NetIPInterface` with `-RouterDiscovery Enabled` (and `-Dhcp Enabled` on lark-hv01).
+
+## Time
+lark-dc01 holds the PDC emulator role, so it is the domain's time authority: lark-hv01 and lark-sync01 take their time from it, and Kerberos sign-in fails if clocks drift more than 5 minutes apart. Its Hyper-V time synchronization is off (Microsoft's guidance for a virtual domain controller), so it needs an outside source. Until 12-01-2026 it had none ("Local CMOS Clock", 11.7 s off, Time-Service event 12); since then (Microsoft's documented setup for the PDC emulator):
+```powershell
+# On lark-dc01 (PowerShell Direct from lark-hv01)
+w32tm /config "/manualpeerlist:time.windows.com,0x8 time.nist.gov,0x8" /syncfromflags:manual /reliable:yes /update
+Restart-Service w32time; w32tm /resync /rediscover
+```
+**After a restart** the time service starts before lark-dc01's DNS answers, cannot look up its outside servers (Time-Service event 134, "No such host is known"), and waits 15 minutes, doubling, before retrying; meanwhile, as the reliable source, it serves its own clock to the domain (seen 12-01-2026: 2.7 s and 3.8 s off after two restarts). A scheduled task on lark-dc01, `\Larkspur\Time re-sync after start`, runs `w32tm /resync /rediscover` as SYSTEM 3 minutes after each start:
+```powershell
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\w32tm.exe" -Argument '/resync /rediscover'
+$trigger = New-ScheduledTaskTrigger -AtStartup; $trigger.Delay = 'PT3M'
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+Register-ScheduledTask -TaskPath '\Larkspur\' -TaskName 'Time re-sync after start' -Action $action -Trigger $trigger -Principal $principal -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 5)) -Force
+```
+Tested 12-01-2026 with a restart: booted 11:06:37, the task ran at 11:09:42 (result 0) and the time service synced to time.nist.gov the same second (event 35); 4 minutes later lark-dc01 was 0.3 s from time.windows.com. Remove with `Unregister-ScheduledTask -TaskPath '\Larkspur\' -TaskName 'Time re-sync after start' -Confirm:$false`.
+
+Check: `w32tm /query /source` on lark-dc01 shows `time.nist.gov,0x8` or `time.windows.com,0x8`; on the members it shows `lark-dc01.ad.larkspur.home.arpa`; `w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly` shows the offset (measured after the change: lark-dc01 0.8 s, lark-hv01 0.6 s, both closing; lark-sync01 closing from 11.7 s). Undo: `w32tm /config /syncfromflags:domhier /reliable:no /update` and restart the service. Needs outbound UDP 123.
+
+## Windows Update
+Microsoft's update API does not install from a remote PowerShell session, so updates are run on each server: Settings → Windows Update on lark-hv01 and lark-sync01, `sconfig` option 6 (all quality updates) in lark-dc01's console (`vmconnect localhost lark-dc01`). Order: lark-sync01 (a restart only pauses the sync), then lark-dc01 (domain sign-ins and AD names stop for a few minutes), then lark-hv01 (its restart shuts down and restarts both VMs, which start 30 s after the host). Afterwards, from lark-hv01, compare each server's build (`CurrentBuild.UBR` under `HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion`) and run `dcdiag /q` on lark-dc01. On 12-01-2026 lark-dc01 was still on the installation media's build (26100.32230, January 2026) and was brought to 26100.33822 (KB5131079) like the other two.
+
+Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
+| Event | Meaning |
+|---|---|
+| KDC 7, blank account name, lookup type 0x108 | Known Windows Server 2025 issue; Microsoft says it can be ignored when the account name is blank |
+| KDC 19 and 29 (no certificate for smart card / PKINIT logon) | The domain has no certificate authority; something tried certificate sign-in (seen when lark-sync01 restarted); password Kerberos is unaffected |
+| WinRM 10149 / 10154 at start-up (`WSMAN/` SPNs) | Remoting uses the `HTTP/` class, which maps to the computer's `HOST/` SPN |
+| disk 32 (write cache) | Logged for the virtual disk at each start; see the storage note below |
+| DNS-Client 1014 at start-up | lark-dc01 asks its own DNS server before that server has started |
+| TPM-WMI 1040 (attestation) | About the VM's virtual TPM; nothing here uses device health attestation; cause not investigated |
+
+A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks and the AD database on its own virtual disk; lark-dc01 has one 60 GB dynamically expanding disk. Converting it needs the domain controller shut down; it is listed as a follow-up.
 
 ## Evaluation expiry
 lark-hv01's evaluation ends on **05-27-2027**; lark-dc01 was installed the same day. Check with `slmgr /dli` (as administrator). After expiry Windows shuts down every hour, so rebuild before then (steps above) or extend with `slmgr /rearm` (Microsoft Q&A says up to six times; not confirmed in Microsoft's documentation). A reminder is set for 04-26-2027.
