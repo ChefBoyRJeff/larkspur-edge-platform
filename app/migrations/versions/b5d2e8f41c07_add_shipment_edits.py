@@ -17,8 +17,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # Every existing timeline entry is a status change. The server default fills them in, then is
-    # dropped: the app always sets the kind itself.
+    # Every existing timeline entry is a status change. The server default fills them in and stays:
+    # the release before edits doesn't know this column, and it keeps serving while this migration
+    # runs and again after a rollback, so its rows must still get "status".
     op.add_column(
         "shipment_events",
         sa.Column(
@@ -28,7 +29,6 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.alter_column("shipment_events", "kind", server_default=None)
     op.create_check_constraint(
         op.f("ck_shipment_events_kind"), "shipment_events", "kind IN ('status', 'edit')"
     )

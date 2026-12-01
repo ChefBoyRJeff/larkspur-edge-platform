@@ -47,7 +47,7 @@ kubectl get application larkspur-track-prod -n argocd -o jsonpath='{.status.oper
 ```
 The last command shows `Succeeded` and the revert's commit when it is done. Measured in a drill on dev (11-27-2026), with a tag missing from GHCR: the web pods were never touched (593 of 593 requests succeeded); without stopping it, the stuck sync was still retrying 2 minutes after the revert; after stopping it, the revert's sync succeeded within 25 seconds.
 
-**Migrations:** a revert changes only the image; it never runs a downgrade. Rolling back is safe only when the previous release works with the current schema, so migrations must be backward compatible (add first, remove in a later release). When they are not, roll forward with a fix instead. Releases before `sha-e5f376a` have no sign-in: rolling back past it works with the schema but turns sign-in off (ADR-0006).
+**Migrations:** a revert changes only the image; it never runs a downgrade. Rolling back is safe only when the previous release works with the current schema, so migrations must be backward compatible (add first, remove in a later release). When they are not, roll forward with a fix instead. Releases before `sha-e5f376a` have no sign-in: rolling back past it works with the schema but turns sign-in off (ADR-0006). Releases before shipment edits (migration `b5d2e8f41c07`) work with the schema too (the new `kind` column defaults to `status`), but show an edit as a status change to the same status (for example "shipped → shipped") and count it on the dashboard.
 
 **Expected:** after the merge and a refresh, a release or rollback finishes in well under a minute with no failed requests (rolling update with `maxUnavailable: 0` and a 5 s `preStop` pause). Add the time the pull request checks take.
 
