@@ -39,6 +39,7 @@ SHIPMENT_FIELDS = (
     "consignee",
     "destination",
     "customer",
+    "receiving_dock",
     "bin",
     "dock_door",
     "carrier",

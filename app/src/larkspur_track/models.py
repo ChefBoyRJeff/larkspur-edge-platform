@@ -108,6 +108,9 @@ class Shipment(Base):
         _status_type("status"), default=ShipmentStatus.RECEIVED
     )
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"), index=True)
+    # The dock door it came in through. Required on the receive page; empty for shipments received
+    # before it was recorded.
+    receiving_dock_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("locations.id"))
     # Set when the shipment is stored, and when it is picked (dock door and carrier).
     bin_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("locations.id"), index=True)
     dock_door_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("locations.id"))
@@ -118,6 +121,7 @@ class Shipment(Base):
     )
 
     customer: Mapped[Customer] = relationship()
+    receiving_dock: Mapped[Location | None] = relationship(foreign_keys=[receiving_dock_id])
     bin: Mapped[Location | None] = relationship(foreign_keys=[bin_id])
     dock_door: Mapped[Location | None] = relationship(foreign_keys=[dock_door_id])
     carrier: Mapped[Carrier | None] = relationship()
