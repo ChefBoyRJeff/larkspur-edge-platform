@@ -30,7 +30,14 @@ class ShipmentNotFoundError(LookupError):
 
 
 class StepInputError(ValueError):
-    """A step is missing what it must record (a customer, a bin, a dock door or a carrier)."""
+    """A step is missing what it must record (a customer, a bin, a dock door or a carrier).
+
+    `field` names the form field the problem belongs to, when the page needs to know.
+    """
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class NothingChangedError(ValueError):
@@ -54,10 +61,13 @@ class StepDetails:
     carrier_id: uuid.UUID | None = None
 
 
-def _location(session: Session, location_id: uuid.UUID | None, kind: LocationKind) -> Location:
+def _location(
+    session: Session, location_id: uuid.UUID | None, kind: LocationKind, field: str | None = None
+) -> Location:
     location = None if location_id is None else session.get(Location, location_id)
     if location is None or location.kind is not kind or not location.is_active:
-        raise StepInputError("Choose a bin." if kind is LocationKind.BIN else "Choose a dock door.")
+        message = "Choose a bin." if kind is LocationKind.BIN else "Choose a dock door."
+        raise StepInputError(message, field)
     return location
 
 
@@ -73,7 +83,7 @@ def _customer(session: Session, customer_id: uuid.UUID | None) -> Customer:
         return unassigned_customer(session)
     customer = session.get(Customer, customer_id)
     if customer is None or not customer.is_active:
-        raise StepInputError("Choose a customer.")
+        raise StepInputError("Choose a customer.", "customer_id")
     return customer
 
 
@@ -86,17 +96,25 @@ def create_shipment(
     note: str | None = None,
     actor_id: uuid.UUID | None = None,
     customer_id: uuid.UUID | None = None,
+    receiving_dock_id: uuid.UUID | None = None,
 ) -> Shipment:
     """Register a received shipment and record the first timeline event.
 
-    Without a customer the shipment belongs to Unassigned; the receive page always sends one.
+    Without a customer the shipment belongs to Unassigned; the receive page always sends one. The
+    receive page also always sends the receiving dock (an active dock door); jobs such as the
+    sample data may leave it out.
     """
+    customer = _customer(session, customer_id)
+    dock = None
+    if receiving_dock_id is not None:
+        dock = _location(session, receiving_dock_id, LocationKind.DOCK_DOOR, "receiving_dock_id")
     shipment = Shipment(
         tracking_number=tracking_number,
         consignee=consignee,
         destination=destination,
         status=ShipmentStatus.RECEIVED,
-        customer=_customer(session, customer_id),
+        customer=customer,
+        receiving_dock=dock,
     )
     shipment.events.append(
         ShipmentEvent(
@@ -104,6 +122,7 @@ def create_shipment(
             from_status=None,
             to_status=ShipmentStatus.RECEIVED,
             note=note,
+            detail=None if dock is None else f"Receiving dock {dock.code}",
             actor_user_id=actor_id,
         )
     )

@@ -132,6 +132,16 @@ def test_a_details_change_parses() -> None:
     assert event.from_status == event.to_status == "shipped"
 
 
+def test_the_receiving_dock_is_kept_on_the_shipment() -> None:
+    tables = FakeTables()
+    body = event_body()
+    body["event"]["shipment"]["receiving_dock"] = "D2"
+
+    process(json.dumps(body), SITE, tables)
+
+    assert shipment(tables)["receiving_dock"] == "D2"
+
+
 def test_backfilled_events_without_the_later_fields_parse() -> None:
     body = event_body()
     for name in ("customer", "bin", "dock_door", "carrier"):
@@ -139,6 +149,7 @@ def test_backfilled_events_without_the_later_fields_parse() -> None:
     del body["event"]["detail"]
     event = parse(json.dumps(body), SITE)
     assert event.shipment["customer"] is None
+    assert event.shipment["receiving_dock"] is None
 
 
 def test_event_and_shipment_ids_are_normalised() -> None:
