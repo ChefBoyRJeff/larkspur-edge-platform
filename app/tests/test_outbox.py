@@ -45,6 +45,7 @@ def test_receiving_a_shipment_queues_one_event(db_session: Session) -> None:
             "consignee": "Acme Retail (fictional)",
             "destination": "Dock 4, Greensboro NC",
             "customer": "Unassigned",
+            "receiving_dock": None,
             "bin": None,
             "dock_door": None,
             "carrier": None,
@@ -134,7 +135,7 @@ def test_migration_queues_events_recorded_before_the_outbox(
             expected = [event_payload(shipment, e, None) for e in events]
             for payload in expected:
                 payload.pop("detail")
-                for field in ("customer", "bin", "dock_door", "carrier"):
+                for field in ("customer", "receiving_dock", "bin", "dock_door", "carrier"):
                     payload["shipment"].pop(field)
             assert [r.payload for r in rows] == expected
             assert rows[0].payload["occurred_at"] == "2026-11-20T10:00:00.123456Z"
