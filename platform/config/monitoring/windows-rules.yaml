@@ -1,0 +1,123 @@
+# Alerts for the Windows servers (scraped through windows-servers.yaml).
+# What to do for each: docs/runbooks/alerts.md#windows-servers.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: windows-servers
+  namespace: monitoring
+  annotations:
+    # The CRD comes from kube-prometheus-stack; platform-config retries the sync until it exists.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: windows-servers
+      rules:
+        - alert: WindowsServerDown
+          # The domain controller and the Hyper-V host (which runs both VMs): critical.
+          expr: up{job="windows", host=~"lark-dc01|lark-hv01"} == 0
+          for: 3m
+          labels:
+            severity: critical
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.host }} is not answering Prometheus"
+            description: "The windows_exporter on {{ $labels.host }} ({{ $labels.instance }}) has not answered for 3 minutes: the server, its network or the exporter is down."
+            runbook: docs/runbooks/alerts.md#windowsserverdown
+        - alert: WindowsServerDown
+          expr: up{job="windows", host!~"lark-dc01|lark-hv01"} == 0
+          for: 3m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.host }} is not answering Prometheus"
+            description: "The windows_exporter on {{ $labels.host }} ({{ $labels.instance }}) has not answered for 3 minutes: the server, its network or the exporter is down."
+            runbook: docs/runbooks/alerts.md#windowsserverdown
+        - alert: WindowsServersMissing
+          # Without targets, WindowsServerDown cannot fire. 3 = the targets in windows-servers.yaml.
+          expr: (count(up{job="windows"}) or vector(0)) < 3
+          for: 10m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: Windows servers are missing from Prometheus
+            description: Fewer than 3 Windows servers have been scrape targets for 10 minutes; the ScrapeConfig windows-servers may be missing.
+            runbook: docs/runbooks/alerts.md#windowsserversmissing
+        - alert: WindowsServiceNotRunning
+          # Active Directory, DNS, Kerberos, the domain locator and Hyper-V: critical.
+          expr: windows_service_state{job="windows", state="running", service=~"NTDS|DNS|Kdc|Netlogon|vmms"} == 0
+          for: 3m
+          labels:
+            severity: critical
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.service }} is not running on {{ $labels.host }}"
+            description: "The service {{ $labels.service }} on {{ $labels.host }} has not been running for 3 minutes."
+            runbook: docs/runbooks/alerts.md#windowsservicenotrunning
+        - alert: WindowsServiceNotRunning
+          # Entra Connect and the time service (the exporter itself shows as WindowsServerDown).
+          expr: windows_service_state{job="windows", state="running", service!~"NTDS|DNS|Kdc|Netlogon|vmms|windows_exporter"} == 0
+          for: 10m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.service }} is not running on {{ $labels.host }}"
+            description: "The service {{ $labels.service }} on {{ $labels.host }} has not been running for 10 minutes."
+            runbook: docs/runbooks/alerts.md#windowsservicenotrunning
+        - alert: WindowsDiskSpaceLow
+          expr: 100 * windows_logical_disk_free_bytes{job="windows", volume=~"[A-Z]:"} / windows_logical_disk_size_bytes{job="windows", volume=~"[A-Z]:"} < 5
+          for: 5m
+          labels:
+            severity: critical
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.volume }} on {{ $labels.host }} is almost full"
+            description: "{{ $labels.volume }} on {{ $labels.host }} has {{ $value | printf \"%.1f\" }}% free."
+            runbook: docs/runbooks/alerts.md#windowsdiskspacelow
+        - alert: WindowsDiskSpaceLow
+          expr: 100 * windows_logical_disk_free_bytes{job="windows", volume=~"[A-Z]:"} / windows_logical_disk_size_bytes{job="windows", volume=~"[A-Z]:"} < 15
+          for: 15m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.volume }} on {{ $labels.host }} is filling up"
+            description: "{{ $labels.volume }} on {{ $labels.host }} has {{ $value | printf \"%.1f\" }}% free."
+            runbook: docs/runbooks/alerts.md#windowsdiskspacelow
+        - alert: WindowsMemoryLow
+          expr: 100 * windows_memory_available_bytes{job="windows"} / windows_memory_physical_total_bytes{job="windows"} < 10
+          for: 15m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.host }} is low on memory"
+            description: "{{ $labels.host }} has had under 10% of its memory available for 15 minutes ({{ $value | printf \"%.1f\" }}% now)."
+            runbook: docs/runbooks/alerts.md#windowsmemorylow
+        - alert: WindowsTimeSourceWrong
+          # lark-dc01 takes time from the internet (NTP); the members take it from the domain (NT5DS).
+          # After a restart the DC is on its own clock for about 3 minutes (the re-sync task), so 30m.
+          expr: >-
+            windows_time_clock_sync_source{job="windows", host="lark-dc01", type="NTP"} == 0
+            or windows_time_clock_sync_source{job="windows", host!="lark-dc01", type="NT5DS"} == 0
+          for: 30m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.host }} is not taking time from its expected source"
+            description: "{{ $labels.host }} has not used its expected time source ({{ $labels.type }}) for 30 minutes."
+            runbook: docs/runbooks/alerts.md#windowstimesourcewrong
+        - alert: WindowsClockOffset
+          # Kerberos fails beyond 5 minutes; 1 second is an early warning.
+          expr: abs(windows_time_computed_time_offset_seconds{job="windows"}) > 1
+          for: 15m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "{{ $labels.host }}'s clock is off"
+            description: "{{ $labels.host }}'s clock has been more than 1 second from its time source for 15 minutes ({{ $value | printf \"%.2f\" }} s now)."
+            runbook: docs/runbooks/alerts.md#windowsclockoffset
