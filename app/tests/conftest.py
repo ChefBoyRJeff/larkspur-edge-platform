@@ -165,10 +165,9 @@ def make_user(db_session: Session, phrase_hash: str) -> MakeUser:
 class SignedInClient(TestClient):
     """A test client with a session cookie. Its POSTs send the session's CSRF token.
 
-    Unless a test passes with_defaults=False, receiving a shipment also sends the test customer and
-    a receiving dock, and advancing one sends a bin, a dock door and a carrier, so tests about other
-    things need not repeat them. Tests of those fields send their own values or switch the defaults
-    off.
+    Unless a test passes with_defaults=False, receiving a shipment also sends the test customer,
+    and advancing one sends a bin, a dock door and a carrier, so tests about other things need not
+    repeat them. Tests of those fields send their own values or switch the defaults off.
     """
 
     csrf_token: str
@@ -188,7 +187,6 @@ class SignedInClient(TestClient):
             form.setdefault("csrf_token", self.csrf_token)
         if with_defaults and url == "/shipments":
             form.setdefault("customer_id", self.defaults["customer_id"])
-            form.setdefault("receiving_dock_id", self.defaults["dock_door_id"])
         if with_defaults and url.endswith("/advance"):
             for field in ("bin_id", "dock_door_id", "carrier_id"):
                 form.setdefault(field, self.defaults[field])

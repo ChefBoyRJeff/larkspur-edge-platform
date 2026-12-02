@@ -29,7 +29,7 @@ def event_payload(shipment: Shipment, event: ShipmentEvent, actor: str | None) -
 
     Events queued by the backfill in migration 9b2e7d4c1a05 have the same shape without the
     customer, bin, dock_door, carrier and detail fields, which were added later (receivers treat
-    a missing field as unknown); receiving_dock was added later still.
+    a missing field as unknown).
     """
     return {
         "event_id": str(event.id),
@@ -41,7 +41,6 @@ def event_payload(shipment: Shipment, event: ShipmentEvent, actor: str | None) -
             "consignee": shipment.consignee,
             "destination": shipment.destination,
             "customer": shipment.customer.name,
-            "receiving_dock": shipment.receiving_dock.code if shipment.receiving_dock else None,
             "bin": shipment.bin.code if shipment.bin else None,
             "dock_door": shipment.dock_door.code if shipment.dock_door else None,
             "carrier": shipment.carrier.name if shipment.carrier else None,

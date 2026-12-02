@@ -46,7 +46,7 @@ Once, or to change the check:
 Without a ping URL the function logs `poison check skipped` and does nothing.
 
 ## Event types
-The receiver accepts `shipment.received`, `shipment.status_changed` and `shipment.details_changed` (a supervisor corrected the consignee or destination; `from_status` equals `to_status`). It refuses any other type, so the message ends in the poison queue. **When the app gains a new event type, deploy the receiver that accepts it first**, check it with the receiver drill in dev, and only then release the app. The same order applies to a new shipment field (such as `receiving_dock`): a receiver that doesn't know a field ignores it, so the shipments table would miss it until the receiver is updated.
+The receiver accepts `shipment.received`, `shipment.status_changed` and `shipment.details_changed` (a supervisor corrected the consignee or destination; `from_status` equals `to_status`). It refuses any other type, so the message ends in the poison queue. **When the app gains a new event type, deploy the receiver that accepts it first**, check it with the receiver drill in dev, and only then release the app.
 
 ## Deploy the code
 After any change under `receiver/`. If dependencies changed, refresh the lock and the exported list first (CI fails when they differ):
