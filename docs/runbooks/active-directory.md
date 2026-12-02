@@ -122,5 +122,25 @@ Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
 
 A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks and the AD database on its own virtual disk; lark-dc01 has one 60 GB dynamically expanding disk. Converting it needs the domain controller shut down; it is listed as a follow-up.
 
+## Monitoring
+All three servers run the Prometheus windows_exporter (version 0.32.2, service `windows_exporter`, port 9182), scraped by the cluster's Prometheus. Alerts and what to do: `docs/runbooks/alerts.md#windows-servers`.
+
+| Server | Collectors beyond the defaults | Services reported |
+|---|---|---|
+| lark-hv01 | `time`, `hyperv` | vmms, W32Time, windows_exporter |
+| lark-dc01 | `time`, `ad`, `dns` | NTDS, DNS, Kdc, Netlogon, W32Time, windows_exporter |
+| lark-sync01 | `time` | ADSync, W32Time, windows_exporter |
+
+Only the listed services are reported (`--collector.service.include`): all services together were over 3,000 series per server. The firewall rule `Larkspur-windows-exporter-9182` admits TCP 9182 on the Domain profile from 192.168.1.199, .200 and .201 only; the installer's own firewall exception is not used.
+
+**Install, reinstall or update** (on lark-hv01, PowerShell as administrator, with the script copied to the server):
+```powershell
+$domCred = Get-Credential 'LARKSPUR\jeff.admin'
+./Install-WindowsExporter.ps1 -Server lark-hv01, lark-dc01, lark-sync01 -Credential $domCred
+```
+`windows/Install-WindowsExporter.ps1` checks the MSI's SHA-256 on lark-hv01 and again inside each VM, removes any installed version, installs with the settings above, creates the firewall rule, and prints each server's service, command line and metrics summary. To update, pass the new `-Version` and its `-Sha256` (from the release's `sha256sums.txt`), then change the defaults in the script. The MSI's Authenticode check reports `UnknownError` on these servers (cause not investigated), so the release's SHA-256 is what proves the file.
+
+**Remove:** `./Install-WindowsExporter.ps1 -Server lark-sync01 -Credential $domCred -Uninstall` (also removes the firewall rule).
+
 ## Evaluation expiry
 lark-hv01's evaluation ends on **05-27-2027**; lark-dc01 was installed the same day. Check with `slmgr /dli` (as administrator). After expiry Windows shuts down every hour, so rebuild before then (steps above) or extend with `slmgr /rearm` (Microsoft Q&A says up to six times; not confirmed in Microsoft's documentation). A reminder is set for 04-26-2027.

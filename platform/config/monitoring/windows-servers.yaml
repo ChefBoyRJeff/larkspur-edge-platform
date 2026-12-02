@@ -1,0 +1,28 @@
+# Scrapes the windows_exporter on the Windows servers (installed by windows/Install-WindowsExporter.ps1).
+# Each server's firewall admits port 9182 only from the three k3s nodes; Prometheus's traffic leaves
+# the cluster with its node's address. Targets are addresses, not names, so a DNS problem cannot hide
+# a server. Alerts: windows-rules.yaml; what to do: docs/runbooks/alerts.md#windows-servers.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: windows-servers
+  namespace: monitoring
+  annotations:
+    # The CRD comes from kube-prometheus-stack; platform-config retries the sync until it exists.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  jobName: windows
+  scrapeTimeout: 10s
+  staticConfigs:
+    - targets: ["192.168.1.51:9182"]
+      labels:
+        host: lark-hv01
+        role: hyper-v-host
+    - targets: ["192.168.1.52:9182"]
+      labels:
+        host: lark-dc01
+        role: domain-controller
+    - targets: ["192.168.1.53:9182"]
+      labels:
+        host: lark-sync01
+        role: entra-connect

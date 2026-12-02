@@ -242,6 +242,53 @@ kubectl get nodes
 **Check:** `kubectl get pods -n monitoring -l app.kubernetes.io/name=prometheus-blackbox-exporter`; the `blackbox-exporter` app in Argo CD; Prometheus **Targets** for the `probe/...` jobs.
 **Fix:** the exporter waiting for its CA file → `kubectl get certificate blackbox-exporter-ca -n monitoring`. After adding or removing a page check, update the count of 3 in `platform/config/monitoring/blackbox-rules.yaml`.
 
+## Windows servers
+Prometheus scrapes the windows_exporter on lark-hv01 (192.168.1.51), lark-dc01 (.52) and lark-sync01 (.53), port 9182, every 30 s (`platform/config/monitoring/windows-servers.yaml`, job `windows`, labels `host` and `role`). Each server's firewall admits 9182 only from the three k3s nodes, so the admin PC cannot open `/metrics`; use Prometheus, or `Invoke-WebRequest http://localhost:9182/metrics -UseBasicParsing` on the server itself. Installing, updating and removing the exporter: `docs/runbooks/active-directory.md#monitoring`. All these alerts carry `namespace="monitoring"`, so a critical one silences the warning of the same name for every server.
+
+### WindowsServerDown
+**Meaning:** the server's exporter has not answered for 3 minutes: the server is off or hung, its network is down, or only the exporter has stopped. Critical for lark-dc01 and lark-hv01 (the domain, and the host of both VMs), warning for lark-sync01. After 10 minutes the chart's `TargetDown` for job `windows` also fires.
+**Check** (Remote Desktop to lark-hv01, PowerShell as administrator, `$domCred` set):
+```powershell
+Get-VM lark-dc01, lark-sync01 | Format-Table Name, State, Uptime
+Invoke-Command -VMName lark-sync01 -Credential $domCred { Get-Service windows_exporter; Get-NetFirewallRule -Name Larkspur-windows-exporter-9182 | Format-Table Name, Enabled }
+```
+If Remote Desktop to lark-hv01 fails too, lark-hv01 itself is down: check its power and network.
+**Fix:** a stopped VM → `Start-VM`; only the exporter stopped → `Start-Service windows_exporter` on that server, and look in the System event log for why it stopped; a missing rule → run `windows/Install-WindowsExporter.ps1` again for that server. Drill: `platform/drills/windows-exporter-drill.ps1`.
+
+### WindowsServersMissing
+**Meaning:** fewer than 3 Windows servers have been Prometheus targets for 10 minutes, so `WindowsServerDown` cannot fire for the missing ones.
+**Check:** `kubectl get scrapeconfig -n monitoring windows-servers`; Prometheus **Targets** page, job `windows`; the `platform-config` app in Argo CD.
+**Fix:** restore `platform/config/monitoring/windows-servers.yaml`. After adding or removing a server, update the count of 3 in `windows-rules.yaml`.
+
+### WindowsServiceNotRunning
+**Meaning:** a watched service is not running. Critical (3 minutes) for `NTDS` (Active Directory), `DNS`, `Kdc` (Kerberos) and `Netlogon` (the domain locator) on lark-dc01 and `vmms` (Hyper-V) on lark-hv01; warning (10 minutes) for `ADSync` (Entra Connect) and `W32Time`.
+**Check** (on lark-hv01; for lark-hv01's own services, run the inner commands directly):
+```powershell
+Invoke-Command -VMName lark-dc01 -Credential $domCred {
+  Get-Service NTDS, DNS, Kdc, Netlogon, W32Time
+  Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = (Get-Date).AddHours(-1) } -MaxEvents 20 | Format-Table TimeCreated, Id, Message -Wrap
+}
+```
+**Fix:** `Start-Service <name>` and look in the event log for why it stopped. A domain controller service that will not start: `dcdiag /q` (`docs/runbooks/active-directory.md#check`). `ADSync`: `docs/runbooks/entra.md`.
+
+### WindowsDiskSpaceLow
+**Meaning:** a lettered volume (`C:`, `D:`, `G:`) has had under 15% free for 15 minutes (warning) or under 5% for 5 minutes (critical). Partitions without a letter (recovery, EFI) are not watched.
+**Check:** on the server, `Get-Volume | Sort-Object SizeRemaining | Format-Table DriveLetter, FileSystemLabel, SizeRemaining, Size`; on lark-hv01, the VM disks: `Get-VM | Get-VMHardDiskDrive | ForEach-Object { Get-VHD $_.Path } | Format-Table Path, FileSize, Size`.
+**Fix:** remove old installers in `C:\Larkspur\installers`, clean up Windows Update leftovers (`Dism /Online /Cleanup-Image /StartComponentCleanup`), or grow the virtual disk. Never delete files under `C:\Windows\NTDS` or `C:\Windows\SYSVOL`.
+
+### WindowsMemoryLow
+**Meaning:** under 10% of the server's memory has been available for 15 minutes.
+**Check:** `Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 Name, @{ n = 'MB'; e = { [int]($_.WorkingSet64 / 1MB) } }` on the server.
+**Fix:** restart the process that grew, or give the VM more memory (`Set-VM -MemoryStartupBytes`, with the VM shut down; lark-dc01 keeps fixed memory).
+
+### WindowsTimeSourceWrong
+**Meaning:** for 30 minutes lark-dc01 has not been taking time from the internet (`NTP`), or a member server has not been taking it from the domain (`NT5DS`). After a restart lark-dc01 runs on its own clock for about 3 minutes, until the task `\Larkspur\Time re-sync after start` runs, which is why the alert waits 30 minutes.
+**Check and fix:** `w32tm /query /source` and `w32tm /query /status` on the server; then `docs/runbooks/active-directory.md#time`.
+
+### WindowsClockOffset
+**Meaning:** the server's clock has been more than 1 second from its time source for 15 minutes. Kerberos sign-ins fail beyond 5 minutes.
+**Check and fix:** as for `WindowsTimeSourceWrong`; `w32tm /resync /rediscover` on the server, then `w32tm /stripchart /computer:time.windows.com /samples:3 /dataonly` (lark-dc01) or `/computer:lark-dc01.ad.larkspur.home.arpa` (members).
+
 ## Alerts from the chart's default rules
 kube-prometheus-stack also brings general rules (for example `KubePodCrashLooping`, `NodeFilesystemSpaceFillingUp`, `TargetDown`). Their emails link to the upstream runbooks at https://runbooks.prometheus-operator.dev. `Watchdog` always fires on purpose, to prove alerting works. It is never emailed; it feeds the dead man's switch below.
 
