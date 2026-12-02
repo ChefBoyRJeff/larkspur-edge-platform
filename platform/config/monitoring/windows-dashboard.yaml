@@ -1,0 +1,493 @@
+# Grafana dashboard "Windows servers": lark-hv01, lark-dc01 and lark-sync01 through the
+# windows_exporter (windows-servers.yaml). The Grafana sidecar loads every ConfigMap labelled
+# grafana_dashboard: "1". Edit the JSON here, not in Grafana: Grafana's data is not kept.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: windows-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  windows-servers.json: |
+    {
+      "uid": "windows-servers",
+      "title": "Windows servers",
+      "tags": [
+        "larkspur",
+        "windows"
+      ],
+      "timezone": "browser",
+      "editable": true,
+      "refresh": "30s",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "schemaVersion": 39,
+      "panels": [
+        {
+          "type": "stat",
+          "id": 1,
+          "title": "Answering Prometheus",
+          "description": "1 = the server's windows_exporter answered the last scrape (every 30 s).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 8,
+            "x": 0,
+            "y": 0
+          },
+          "fieldConfig": {
+            "defaults": {
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "Down",
+                      "color": "red"
+                    },
+                    "1": {
+                      "text": "Up",
+                      "color": "green"
+                    }
+                  }
+                }
+              ],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "textMode": "value_and_name",
+            "graphMode": "none"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "up{job=\"windows\"}",
+              "legendFormat": "{{host}}",
+              "instant": true
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 2,
+          "title": "Uptime",
+          "description": "Time since each server last started.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 8,
+            "x": 8,
+            "y": 0
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "none",
+            "textMode": "value_and_name",
+            "graphMode": "none"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "time() - windows_system_boot_time_timestamp{job=\"windows\"}",
+              "legendFormat": "{{host}}",
+              "instant": true
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 3,
+          "title": "Time source",
+          "description": "lark-dc01 should take time from the internet (NTP); the others from the domain (NT5DS).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 8,
+            "x": 16,
+            "y": 0
+          },
+          "fieldConfig": {
+            "defaults": {
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "1": {
+                      "text": " "
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "none",
+            "textMode": "name",
+            "graphMode": "none"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "windows_time_clock_sync_source{job=\"windows\"} == 1",
+              "legendFormat": "{{host}}: {{type}}",
+              "instant": true
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 4,
+          "title": "Watched services",
+          "description": "The services the alerts watch (docs/runbooks/alerts.md#windowsservicenotrunning).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 5
+          },
+          "fieldConfig": {
+            "defaults": {
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "Not running",
+                      "color": "red"
+                    },
+                    "1": {
+                      "text": "Running",
+                      "color": "green"
+                    }
+                  }
+                }
+              ],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "textMode": "value_and_name",
+            "graphMode": "none"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "windows_service_state{job=\"windows\", state=\"running\"}",
+              "legendFormat": "{{host}} {{service}}",
+              "instant": true
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 5,
+          "title": "CPU busy",
+          "description": "Share of CPU time not idle, averaged over all cores, 5-minute rate.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 11
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 - 100 * avg by (host) (rate(windows_cpu_time_seconds_total{job=\"windows\", mode=\"idle\"}[5m]))",
+              "legendFormat": "{{host}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 6,
+          "title": "Memory available",
+          "description": "Available memory as a share of physical memory. WindowsMemoryLow fires under 10%.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 11
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * windows_memory_available_bytes{job=\"windows\"} / windows_memory_physical_total_bytes{job=\"windows\"}",
+              "legendFormat": "{{host}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 7,
+          "title": "Disk free",
+          "description": "Free space on lettered volumes. WindowsDiskSpaceLow: warning under 15%, critical under 5%.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 19
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * windows_logical_disk_free_bytes{job=\"windows\", volume=~\"[A-Z]:\"} / windows_logical_disk_size_bytes{job=\"windows\", volume=~\"[A-Z]:\"}",
+              "legendFormat": "{{host}} {{volume}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 8,
+          "title": "Network traffic",
+          "description": "Bytes per second received and sent, all adapters, 5-minute rate.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 19
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (host) (rate(windows_net_bytes_received_total{job=\"windows\"}[5m]))",
+              "legendFormat": "{{host}} in"
+            },
+            {
+              "refId": "B",
+              "expr": "sum by (host) (rate(windows_net_bytes_sent_total{job=\"windows\"}[5m]))",
+              "legendFormat": "{{host}} out"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 9,
+          "title": "Clock offset",
+          "description": "Difference from each server's time source. WindowsClockOffset fires beyond 1 second.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 27
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "windows_time_computed_time_offset_seconds{job=\"windows\"}",
+              "legendFormat": "{{host}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 10,
+          "title": "DNS queries on lark-dc01",
+          "description": "Queries per second answered by the domain's DNS server, 5-minute rate.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 27
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (host) (rate(windows_dns_queries_total{job=\"windows\"}[5m]))",
+              "legendFormat": "{{host}}"
+            }
+          ]
+        }
+      ]
+    }

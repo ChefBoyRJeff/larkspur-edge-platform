@@ -123,7 +123,7 @@ Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
 A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks and the AD database on its own virtual disk; lark-dc01 has one 60 GB dynamically expanding disk. Converting it needs the domain controller shut down; it is listed as a follow-up.
 
 ## Monitoring
-All three servers run the Prometheus windows_exporter (version 0.32.2, service `windows_exporter`, port 9182), scraped by the cluster's Prometheus. Alerts and what to do: `docs/runbooks/alerts.md#windows-servers`.
+All three servers run the Prometheus windows_exporter (version 0.32.2, service `windows_exporter`, port 9182), scraped by the cluster's Prometheus. Dashboard: Grafana (https://grafana.larkspur.home.arpa) → **Windows servers** (`platform/config/monitoring/windows-dashboard.yaml`). Alerts and what to do: `docs/runbooks/alerts.md#windows-servers`.
 
 | Server | Collectors beyond the defaults | Services reported |
 |---|---|---|

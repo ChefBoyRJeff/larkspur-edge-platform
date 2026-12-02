@@ -8,7 +8,8 @@ Uses lark-sync01 (a warning, so it does not silence anything critical). Steps:
   2. you stop the exporter on lark-sync01 (command printed below, run on lark-hv01); the drill
      records when Prometheus sees the target down, when the alert is pending and when it fires;
   3. you start the exporter again; the drill records when the target is up and the alert gone;
-  4. summary, including whether the chart's TargetDown also fired (it should not: it waits 10 minutes).
+  4. summary, including the state of the chart's TargetDown for job windows (pending at most: it
+     fires only after 10 minutes, so a short outage sends no TargetDown email).
 The alert email (FIRING, then RESOLVED) arrives at the alert address. Takes about 6 minutes.
 Run from the admin PC (kubectl). See docs/runbooks/alerts.md#windowsserverdown. Not synced by Argo CD.
 #>
@@ -72,9 +73,9 @@ Watch-Until { (Get-Up) -eq 1 -and (Get-AlertState) -eq 'none' } 'Recovery'
 $resolved = Get-Date
 
 # 4. Summary
-$targetDown = Invoke-Query 'ALERTS{alertname="TargetDown", job="windows"}'
+$targetDown = @(Invoke-Query 'ALERTS{alertname="TargetDown", job="windows"}')
 ""
 "stop -> firing:    $([int]($fired - $stopped).TotalSeconds) s (rule waits 3 minutes after the first failed scrape)"
 "start -> resolved: $([int]($resolved - $started).TotalSeconds) s"
-"TargetDown for job windows: $(if ($targetDown.Count) { 'yes' } else { 'no (expected)' })"
+"TargetDown for job windows: $(if ($targetDown.Count) { $targetDown[0].metric.alertstate } else { 'none' }) (pending or none expected; it fires only after 10 minutes)"
 "RESULT: PASS. Check the alert address for the WindowsServerDown FIRING and RESOLVED emails."

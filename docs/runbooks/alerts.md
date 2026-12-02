@@ -7,7 +7,7 @@ What each alert means and what to do, plus how to look after the monitoring itse
 ## Where to look
 | What | Where |
 |---|---|
-| Dashboards (start with **Larkspur Track**) | https://grafana.larkspur.home.arpa (user `admin`, password in Bitwarden "Larkspur Grafana admin") |
+| Dashboards (start with **Larkspur Track**; **Windows servers** for lark-hv01, lark-dc01 and lark-sync01) | https://grafana.larkspur.home.arpa (user `admin`, password in Bitwarden "Larkspur Grafana admin") |
 | Prometheus: targets, rules, queries | http://localhost:9090 after the port-forward below |
 | Alertmanager: active alerts, silences | http://localhost:9093 after the port-forward below |
 | Argo CD: what is deployed | https://localhost:8080 after the port-forward below (its own certificate, so the browser warns) |
