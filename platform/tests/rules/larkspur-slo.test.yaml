@@ -1,0 +1,131 @@
+# Unit tests for platform/config/monitoring/larkspur-slo-rules.yaml (run.sh extracts the rules).
+# Counters rise by a fixed number of requests a minute, so each window's ratio is exact.
+rule_files:
+  - generated/larkspur-slo.yaml
+evaluation_interval: 30s
+
+tests:
+  # Prod: 100 good requests and 20 server errors a minute = 16.67% failing, far above every burn
+  # threshold, with plenty of traffic. All three availability alerts fire (Alertmanager's
+  # inhibition then shows only the critical ones). Health checks failing do not count.
+  - name: LarkspurTrackErrorBudgetBurn
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="200"}'
+        values: '0+100x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="500"}'
+        values: '0+20x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/readyz", status="503"}'
+        values: '0+1000x30'
+    promql_expr_test:
+      - expr: larkspur:slo_errors:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'larkspur:slo_errors:ratio_rate5m{namespace="larkspur-prod"}'
+            value: 0.16666666666666666
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LarkspurTrackErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: larkspur-prod, window: 1h}
+            exp_annotations:
+              summary: Larkspur Track prod is using its availability budget too fast
+              description: At this rate, 10% of the weekly availability error budget is gone in 1 hour (16.67% of requests failing the SLO).
+              runbook: docs/runbooks/alerts.md#larkspurtrackerrorbudgetburn
+          - exp_labels: {severity: critical, namespace: larkspur-prod, window: 6h}
+            exp_annotations:
+              summary: Larkspur Track prod is using its availability budget too fast
+              description: At this rate, 25% of the weekly availability error budget is gone in 6 hours (16.67% of requests failing the SLO).
+              runbook: docs/runbooks/alerts.md#larkspurtrackerrorbudgetburn
+          - exp_labels: {severity: warning, namespace: larkspur-prod, window: 1d}
+            exp_annotations:
+              summary: Larkspur Track prod is using its availability budget too fast
+              description: At this rate, 50% of the weekly availability error budget is gone in 1 day (16.67% of requests failing the SLO).
+              runbook: docs/runbooks/alerts.md#larkspurtrackerrorbudgetburn
+
+  # Traffic with no server errors records 0, not nothing (fix of 11-25-2026), and no alert fires.
+  # Dev is recorded too but has no SLO, so its errors never alert.
+  - name: No server errors records zero
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="200"}'
+        values: '0+100x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-dev", route="/shipments", status="200"}'
+        values: '0+10x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-dev", route="/shipments", status="500"}'
+        values: '0+10x30'
+    promql_expr_test:
+      - expr: larkspur:slo_errors:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'larkspur:slo_errors:ratio_rate5m{namespace="larkspur-prod"}'
+            value: 0
+          - labels: 'larkspur:slo_errors:ratio_rate5m{namespace="larkspur-dev"}'
+            value: 0.5
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LarkspurTrackErrorBudgetBurn
+        exp_alerts: []
+
+  # A quiet spell: one request a minute, every one failing. After 30 minutes there have been 30
+  # requests, under the 50 each alert needs, so nothing pages on a handful of errors.
+  - name: LarkspurTrackErrorBudgetBurn needs 50 requests
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="500"}'
+        values: '0+1x70'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LarkspurTrackErrorBudgetBurn
+        exp_alerts: []
+
+  # 40% of requests over 1 second (60 of 100 a minute within it): all three latency alerts fire.
+  - name: LarkspurTrackLatencyBudgetBurn
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_request_duration_seconds_bucket{namespace="larkspur-prod", route="/shipments", le="1.0"}'
+        values: '0+60x30'
+      - series: 'larkspur_http_request_duration_seconds_count{namespace="larkspur-prod", route="/shipments"}'
+        values: '0+100x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="200"}'
+        values: '0+100x30'
+    promql_expr_test:
+      - expr: larkspur:slo_slow:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'larkspur:slo_slow:ratio_rate5m{namespace="larkspur-prod"}'
+            value: 0.4
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LarkspurTrackLatencyBudgetBurn
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: larkspur-prod, window: 1h}
+            exp_annotations:
+              summary: Larkspur Track prod is using its latency budget too fast
+              description: At this rate, 10% of the weekly latency error budget is gone in 1 hour (40% of requests failing the SLO).
+              runbook: docs/runbooks/alerts.md#larkspurtracklatencybudgetburn
+          - exp_labels: {severity: critical, namespace: larkspur-prod, window: 6h}
+            exp_annotations:
+              summary: Larkspur Track prod is using its latency budget too fast
+              description: At this rate, 25% of the weekly latency error budget is gone in 6 hours (40% of requests failing the SLO).
+              runbook: docs/runbooks/alerts.md#larkspurtracklatencybudgetburn
+          - exp_labels: {severity: warning, namespace: larkspur-prod, window: 1d}
+            exp_annotations:
+              summary: Larkspur Track prod is using its latency budget too fast
+              description: At this rate, 50% of the weekly latency error budget is gone in 1 day (40% of requests failing the SLO).
+              runbook: docs/runbooks/alerts.md#larkspurtracklatencybudgetburn
+
+  # Fast answers: nothing fires.
+  - name: LarkspurTrackLatencyBudgetBurn stays quiet when fast
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_request_duration_seconds_bucket{namespace="larkspur-prod", route="/shipments", le="1.0"}'
+        values: '0+100x30'
+      - series: 'larkspur_http_request_duration_seconds_count{namespace="larkspur-prod", route="/shipments"}'
+        values: '0+100x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="200"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LarkspurTrackLatencyBudgetBurn
+        exp_alerts: []

@@ -1,6 +1,6 @@
 # Pull request checks: app format, lint and tests against PostgreSQL 18; the queue receiver's format,
 # lint and tests, and that its requirements.txt matches uv.lock; Helm chart lint and render, and that
-# each environment's image tag exists in GHCR.
+# each environment's image tag exists in GHCR; the Prometheus rules checked and unit-tested with promtool.
 # Third-party actions are pinned to full commit SHAs (version in the comment); see ADR-0003.
 name: CI
 
@@ -144,3 +144,35 @@ jobs:
             echo "::error::the chart rendered without image.tag"
             exit 1
           fi
+
+  rule-checks:
+    name: rule-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The cluster's Prometheus (kube-prometheus-stack 93.10.1 runs v3.16.0); the checksum is the
+      # release's sha256sums.txt entry for the linux-amd64 archive.
+      PROMETHEUS_VERSION: 3.16.0
+      PROMETHEUS_SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+          checksum-policy: required
+      - name: Install promtool
+        run: |
+          archive="prometheus-${PROMETHEUS_VERSION}.linux-amd64"
+          curl -fsSLo /tmp/prometheus.tar.gz \
+            "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/${archive}.tar.gz"
+          echo "${PROMETHEUS_SHA256}  /tmp/prometheus.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/prometheus.tar.gz -C /tmp "${archive}/promtool"
+          sudo install "/tmp/${archive}/promtool" /usr/local/bin/promtool
+          promtool --version
+      # run.sh needs mikefarah's yq v4, which the runner image includes.
+      - name: Check the yq version
+        run: yq --version | grep -E 'mikefarah.* v4\.'
+      - name: Check and unit-test the Prometheus rules
+        run: bash platform/tests/rules/run.sh

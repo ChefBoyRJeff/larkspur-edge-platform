@@ -1,0 +1,87 @@
+# Unit tests for platform/config/monitoring/blackbox-rules.yaml (run.sh extracts the rules).
+rule_files:
+  - generated/blackbox.yaml
+evaluation_interval: 1m
+
+tests:
+  # Prod failing is critical, dev a warning, both after 3 minutes; Grafana answering is fine.
+  - name: LarkspurEndpointDown
+    interval: 1m
+    input_series:
+      - series: 'probe_success{target="track-prod", namespace="monitoring", instance="https://track.larkspur.home.arpa/readyz", pod="blackbox-a"}'
+        values: '0x10'
+      - series: 'probe_success{target="track-dev", namespace="monitoring", instance="https://track-dev.larkspur.home.arpa/readyz", pod="blackbox-a"}'
+        values: '0x10'
+      - series: 'probe_success{target="grafana", namespace="monitoring", instance="https://grafana.larkspur.home.arpa/api/health", pod="blackbox-a"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LarkspurEndpointDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: LarkspurEndpointDown
+        exp_alerts:
+          - exp_labels: {severity: critical, target: track-prod, namespace: monitoring, instance: "https://track.larkspur.home.arpa/readyz"}
+            exp_annotations:
+              summary: track-prod fails from the user's side
+              description: https://track.larkspur.home.arpa/readyz has not answered 200 over trusted HTTPS for 3 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurendpointdown
+          - exp_labels: {severity: warning, target: track-dev, namespace: monitoring, instance: "https://track-dev.larkspur.home.arpa/readyz"}
+            exp_annotations:
+              summary: track-dev fails from the user's side
+              description: https://track-dev.larkspur.home.arpa/readyz has not answered 200 over trusted HTTPS for 3 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurendpointdown
+
+  # Two exporter pods probing the same page: one success is enough (max by target).
+  - name: LarkspurEndpointDown needs every probe to fail
+    interval: 1m
+    input_series:
+      - series: 'probe_success{target="track-prod", namespace="monitoring", instance="https://track.larkspur.home.arpa/readyz", pod="blackbox-a"}'
+        values: '0x10'
+      - series: 'probe_success{target="track-prod", namespace="monitoring", instance="https://track.larkspur.home.arpa/readyz", pod="blackbox-b"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LarkspurEndpointDown
+        exp_alerts: []
+
+  - name: LarkspurEndpointSlow
+    interval: 1m
+    input_series:
+      - series: 'probe_duration_seconds{target="track-prod", namespace="monitoring", instance="https://track.larkspur.home.arpa/readyz"}'
+        values: '2.5x20'
+      - series: 'probe_duration_seconds{target="grafana", namespace="monitoring", instance="https://grafana.larkspur.home.arpa/api/health"}'
+        values: '0.2x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: LarkspurEndpointSlow
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LarkspurEndpointSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, target: track-prod, namespace: monitoring, instance: "https://track.larkspur.home.arpa/readyz"}
+            exp_annotations:
+              summary: track-prod is slow from the user's side
+              description: https://track.larkspur.home.arpa/readyz has taken over 2 seconds to answer for 15 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurendpointslow
+
+  # Only 2 of the 3 page checks report.
+  - name: BlackboxProbesMissing
+    interval: 1m
+    input_series:
+      - series: 'probe_success{target="track-prod", namespace="monitoring", instance="https://track.larkspur.home.arpa/readyz"}'
+        values: '1x10'
+      - series: 'probe_success{target="track-dev", namespace="monitoring", instance="https://track-dev.larkspur.home.arpa/readyz"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: BlackboxProbesMissing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: BlackboxProbesMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring}
+            exp_annotations:
+              summary: Page checks are not reporting
+              description: Fewer than 3 page checks have reported results for 5 minutes; the blackbox exporter may be down.
+              runbook: docs/runbooks/alerts.md#blackboxprobesmissing

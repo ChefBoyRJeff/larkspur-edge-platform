@@ -1,0 +1,39 @@
+# Unit tests for platform/config/databases/larkspur-db-dev-monitoring.yaml: the same rules as
+# prod (databases-prod.test.yaml), so this checks only that dev's rules watch dev's namespace.
+rule_files:
+  - generated/larkspur-db-dev.yaml
+evaluation_interval: 1m
+
+tests:
+  # Dev has no primary while prod is healthy: dev's rule fires, labelled larkspur-dev.
+  - name: LarkspurDatabaseDown watches only larkspur-dev
+    interval: 1m
+    input_series:
+      - series: 'cnpg_pg_replication_in_recovery{namespace="larkspur-dev", pod="larkspur-db-2"}'
+        values: '1x10'
+      - series: 'cnpg_pg_replication_in_recovery{namespace="larkspur-prod", pod="larkspur-db-1"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LarkspurDatabaseDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: larkspur-dev}
+            exp_annotations:
+              summary: The larkspur-dev database is down
+              description: No PostgreSQL instance has reported as the primary for 2 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurdatabasedown
+
+  # Prod without a replica does not raise dev's alert.
+  - name: LarkspurDatabaseReplicaMissing ignores prod
+    interval: 1m
+    input_series:
+      - series: 'cnpg_collector_up{namespace="larkspur-dev", pod="larkspur-db-1"}'
+        values: '1x15'
+      - series: 'cnpg_collector_up{namespace="larkspur-dev", pod="larkspur-db-2"}'
+        values: '1x15'
+      - series: 'cnpg_collector_up{namespace="larkspur-prod", pod="larkspur-db-1"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LarkspurDatabaseReplicaMissing
+        exp_alerts: []

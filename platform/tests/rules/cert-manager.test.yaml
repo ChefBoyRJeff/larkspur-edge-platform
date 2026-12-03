@@ -1,0 +1,97 @@
+# Unit tests for platform/config/monitoring/cert-manager-rules.yaml (run.sh extracts the rules).
+# Test time starts at 0 (the Unix epoch), so time() is the number of seconds since the test began.
+rule_files:
+  - generated/cert-manager.yaml
+evaluation_interval: 1m
+
+tests:
+  # absent() of a comparison carries no labels from the selector; namespace comes from the rule.
+  - name: CertManagerDown
+    interval: 1m
+    input_series:
+      - series: 'up{job="cert-manager", namespace="cert-manager", instance="10.42.0.9:9402"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CertManagerDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: CertManagerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: cert-manager}
+            exp_annotations:
+              summary: cert-manager is down
+              description: Prometheus has not reached the cert-manager controller for 10 minutes.
+              runbook: docs/runbooks/alerts.md#certmanagerdown
+
+  - name: CertManagerDown stays quiet while cert-manager answers
+    interval: 1m
+    input_series:
+      - series: 'up{job="cert-manager", namespace="cert-manager", instance="10.42.0.9:9402"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CertManagerDown
+        exp_alerts: []
+
+  - name: CertificateNotReady
+    interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_ready_status{namespace="larkspur-prod", name="larkspur-track-tls", condition="False"}'
+        values: '1x20'
+      - series: 'certmanager_certificate_ready_status{namespace="monitoring", name="grafana-tls", condition="False"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CertificateNotReady
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: CertificateNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: larkspur-prod, name: larkspur-track-tls}
+            exp_annotations:
+              summary: Certificate larkspur-prod/larkspur-track-tls is not ready
+              description: The certificate has been in a failed state for 15 minutes.
+              runbook: docs/runbooks/alerts.md#certificatenotready
+
+  # Renewal time 100 s: more than an hour late from 3,700 s (61m40s), so true from the 62m
+  # evaluation and firing 15 minutes later.
+  - name: CertificateRenewalOverdue
+    interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_renewal_timestamp_seconds{namespace="monitoring", name="grafana-tls"}'
+        values: '100x90'
+    alert_rule_test:
+      - eval_time: 76m
+        alertname: CertificateRenewalOverdue
+        exp_alerts: []
+      - eval_time: 77m
+        alertname: CertificateRenewalOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, name: grafana-tls}
+            exp_annotations:
+              summary: Certificate monitoring/grafana-tls did not renew on time
+              description: Its renewal time passed more than an hour ago; it still has days before it expires.
+              runbook: docs/runbooks/alerts.md#certificaterenewaloverdue
+
+  # Expiry at 7 days + 1 hour (608,400 s): under 7 days left from the 61m evaluation, firing an
+  # hour later. A certificate with 30 days left never fires.
+  - name: CertificateExpiringSoon
+    interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="larkspur-prod", name="larkspur-track-tls"}'
+        values: '608400x130'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="monitoring", name="grafana-tls"}'
+        values: '2592000x130'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: larkspur-prod, name: larkspur-track-tls}
+            exp_annotations:
+              summary: Certificate larkspur-prod/larkspur-track-tls expires within 7 days
+              description: Browsers will reject it when it expires.
+              runbook: docs/runbooks/alerts.md#certificateexpiringsoon
