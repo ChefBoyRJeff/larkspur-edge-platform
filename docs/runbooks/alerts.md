@@ -252,7 +252,7 @@ Prometheus scrapes the windows_exporter on lark-hv01 (192.168.1.51), lark-dc01 (
 Get-VM lark-dc01, lark-sync01 | Format-Table Name, State, Uptime
 Invoke-Command -VMName lark-sync01 -Credential $domCred { Get-Service windows_exporter; Get-NetFirewallRule -Name Larkspur-windows-exporter-9182 | Format-Table Name, Enabled }
 ```
-If Remote Desktop to lark-hv01 fails too, lark-hv01 itself is down: check its power and network.
+If Remote Desktop to lark-hv01 fails too, lark-hv01 itself is down: check its power and network. Planned work on lark-dc01: silence first (`docs/runbooks/active-directory.md#planned-downtime-of-lark-dc01`).
 **Fix:** a stopped VM → `Start-VM`; only the exporter stopped → `Start-Service windows_exporter` on that server, and look in the System event log for why it stopped; a missing rule → run `windows/Install-WindowsExporter.ps1` again for that server. Drill: `platform/drills/windows-exporter-drill.ps1`.
 
 ### WindowsServersMissing

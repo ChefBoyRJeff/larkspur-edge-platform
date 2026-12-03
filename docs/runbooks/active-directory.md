@@ -24,7 +24,7 @@ Passwords (all in the password manager): lark-hv01 local Administrator, lark-dc0
 About two hours. Order matters: the DNS steps assume the earlier ones.
 
 1. **Firmware (F2):** Virtualization and VT for Direct I/O on, TPM 2.0 on and activated, Secure Boot on, UEFI boot.
-2. **Install lark-hv01** from the Windows Server 2025 evaluation ISO (Microsoft Evaluation Center; the build used was `26100.32230…SERVER_EVAL_x64FRE_en-us.iso`, SHA-256 `7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51`). Choose a Desktop Experience edition, install to the NVMe disk.
+2. **Install lark-hv01** from the Windows Server 2025 evaluation ISO (Microsoft Evaluation Center; the build used was `26100.32230…SERVER_EVAL_x64FRE_en-us.iso`, SHA-256 `7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51`). Choose a Desktop Experience edition. The running system is on the SanDisk SATA SSD (disk 0, C:), checked on 12-02-2026; the NVMe SSD (disk 1) holds G: "Windows" and D: "System Reserved", an older installation that was not investigated.
 3. **sconfig on the console:** network → static 192.168.1.51/24, gateway 192.168.1.254, DNS 192.168.1.202 then 192.168.1.254; Remote Desktop on (Network Level Authentication only); time zone Eastern; computer name `lark-hv01`; restart.
 4. **Over Remote Desktop, PowerShell as administrator:** network type Private, ping from the LAN, Hyper-V, and the site-name rule (the gateway's IPv6 DNS answers "does not exist" for site names, as on the admin PC, ADR-0011):
    ```powershell
@@ -120,7 +120,7 @@ Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
 | DNS-Client 1014 at start-up | lark-dc01 asks its own DNS server before that server has started |
 | TPM-WMI 1040 (attestation) | About the VM's virtual TPM; nothing here uses device health attestation; cause not investigated |
 
-A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks and the AD database on its own virtual disk; lark-dc01 has one 60 GB dynamically expanding disk. Converting it needs the domain controller shut down; it is listed as a follow-up.
+A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks, the AD database, logs and SYSVOL on their own virtual disk, and the disk files on a drive other than the host's system drive. lark-dc01's 60 GB disk was converted from dynamically expanding to **fixed size** on 12-02-2026 (`C:\Hyper-V\lark-dc01\lark-dc01-fixed.vhdx`; `Convert-VHD` took 407 s, lark-dc01 was off for 425 s; the installation ISO was ejected and the first boot device set to the disk). The AD files are still on C: inside the VM (`C:\Windows\NTDS`, `C:\Windows\SYSVOL`) and the disk file on lark-hv01's C:; both are follow-ups.
 
 ## Monitoring
 All three servers run the Prometheus windows_exporter (version 0.32.2, service `windows_exporter`, port 9182), scraped by the cluster's Prometheus. Dashboard: Grafana (https://grafana.larkspur.home.arpa) → **Windows servers** (`platform/config/monitoring/windows-dashboard.yaml`). Alerts and what to do: `docs/runbooks/alerts.md#windows-servers`.
@@ -141,6 +141,16 @@ $domCred = Get-Credential 'LARKSPUR\jeff.admin'
 `windows/Install-WindowsExporter.ps1` checks the MSI's SHA-256 on lark-hv01 and again inside each VM, removes any installed version, installs with the settings above, creates the firewall rule, and prints each server's service, command line and metrics summary. To update, pass the new `-Version` and its `-Sha256` (from the release's `sha256sums.txt`), then change the defaults in the script. The MSI's Authenticode check reports `UnknownError` on these servers (cause not investigated), so the release's SHA-256 is what proves the file.
 
 **Remove:** `./Install-WindowsExporter.ps1 -Server lark-sync01 -Credential $domCred -Uninstall` (also removes the firewall rule).
+
+## Planned downtime of lark-dc01
+Used on 12-02-2026 to convert the disk (lark-dc01 off for 425 s). While it is off, new sign-ins on lark-hv01 and lark-sync01 use cached credentials, `ad.larkspur.home.arpa` names do not resolve, and an Entra Connect cycle may log an error. Larkspur Track and both sites are not affected (their sign-in goes to Entra in the cloud).
+
+1. **Silence the alerts** in Alertmanager (port-forward and **New Silence**: `docs/runbooks/alerts.md#silence-an-alert-during-planned-work`), for the expected time plus 15 minutes, with two silences: `alertname=~"Windows.+"` and `host="lark-dc01"`; `alertname="TargetDown"` and `job="windows"`. Without them, `WindowsServerDown` (critical) emails after 3 minutes. Creating silences through `kubectl create --raw` against the Alertmanager API failed (`UnsupportedMediaType`); use the page.
+2. **Shut down cleanly** on lark-hv01: `Stop-VM lark-dc01` (never `-TurnOff`, never a checkpoint).
+3. Do the work, then `Start-VM lark-dc01` and wait for the heartbeat: `(Get-VMIntegrationService -VMName lark-dc01 -Name Heartbeat).PrimaryStatusDescription` is `OK`.
+4. **Check, about 4 minutes after the start** (after the time re-sync task): the services NTDS, DNS, Kdc, Netlogon, W32Time and windows_exporter running; the task `\Larkspur\Time re-sync after start` result 0 and `w32tm /query /source` an internet server; `dcdiag /q` showing only the known noise above; `Resolve-DnsName ad.larkspur.home.arpa -Server 127.0.0.1` answering 192.168.1.52.
+5. **Check the members' secure channels:** `Test-ComputerSecureChannel` on lark-hv01, and in lark-sync01 over PowerShell Direct. On 12-02 lark-hv01's had dropped during the downtime and did not come back by itself (`nltest /sc_query:ad.larkspur.home.arpa` showed `ERROR_NO_LOGON_SERVERS` while DNS, DC discovery and time all worked); lark-sync01's had. If it is `False`, rebuild it (it does not change the computer account): `nltest /sc_reset:ad.larkspur.home.arpa`, then `Test-ComputerSecureChannel` must be `True`. Only if that fails, `Test-ComputerSecureChannel -Repair -Credential $domCred` (it resets the computer account password).
+6. Expire the silences early in Alertmanager once the Windows servers dashboard shows lark-dc01 up.
 
 ## Evaluation expiry
 lark-hv01's evaluation ends on **05-27-2027**; lark-dc01 was installed the same day. Check with `slmgr /dli` (as administrator). After expiry Windows shuts down every hour, so rebuild before then (steps above) or extend with `slmgr /rearm` (Microsoft Q&A says up to six times; not confirmed in Microsoft's documentation). A reminder is set for 04-26-2027.
