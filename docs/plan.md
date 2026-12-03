@@ -61,6 +61,19 @@ Larkspur Logistics (fictional) opens a regional warehouse. Staff need shipment t
 | 4. Queue receiver | Azure Function reading the sync queues, deduplicating by event_id | Every event processed once; cost approved first | Done 12-01-2026: cost approved 11-30-2026; receiver and uplink drills passed in dev; hourly poison check live (ADR-0014) |
 | 5. Release | Documents, drills and interview material for v2.0; Windows servers patched, IPv4 only, domain time from the internet; Pi-hole names for the Windows servers | Tagged v2.0 | Done 12-01-2026: v2.0.0 (docs/releases/v2.0.0.md) |
 
+### Phase 3 (after v2.0)
+Work is named for what it does; there are no numbered modules from here on.
+
+| Work | Scope | Done when | Status |
+|---|---|---|---|
+| App: shipment edits and receiving dock | Supervisors and admins correct a shipment's consignee and destination (with a reason, on the timeline, audited and synced); the receive form suggests earlier consignees and destinations and requires the receiving dock | Released to dev, then prod, with migrations the previous release can run beside | Done 12-01-2026 (#117, #118, #123; prod `sha-7eb975d`, #125): an edit made in prod reached the receiver's table in Azure. #118 kept a column default the previous release needed during rollout and rollback |
+| Python 3.15 | The image and CI on the same Python | The live image and CI both run 3.15 | Done: image on 3.15.2 since 12-01-2026 (#113), CI since 12-02-2026 (#130, app-checks used CPython 3.15.2) |
+| Windows server monitoring | windows_exporter on lark-hv01, lark-dc01 and lark-sync01; Prometheus scrape; alerts by server role; Grafana dashboard; drill | All three servers scraped; an outage emails FIRING and RESOLVED | Done 12-02-2026 (#126, #127): drill alert fired after 216 s and resolved 11 s after the exporter returned, both emails received |
+| lark-dc01 on a fixed-size disk | Convert the domain controller's virtual disk from dynamically expanding to fixed size (Microsoft's guidance) | Domain checks pass afterwards | Done 12-02-2026 (#128): 425 s offline; lark-hv01's secure channel had to be reset afterwards, now part of the planned-downtime procedure |
+| Install guide end to end | The guide covers the whole site in build order; a read-only site check | The site check passes | Done 12-02-2026 (#129): 26 of 26 checks on the running site; the guide has not been run on blank hardware |
+| Alert rule unit tests | promtool tests for every alert rule, run in CI | A broken rule fails the pull request | Done 12-02-2026 (#131): 46 tests over all 32 alerts pass in CI with promtool 3.16.0; three rules broken on purpose each failed the run |
+| Next | The AD database, logs and SYSVOL on their own virtual disk; the VM disks off lark-hv01's system drive; lark-sync01 on a fixed-size disk; a second domain controller on other hardware; running the install guide on spare hardware; SSDs (not approved); backing up the Sealed Secrets key | Each with a check before and after | Not started |
+
 ## 6. Cost
 - Edge site: $0 beyond electricity (about $4-5/month for the switch and Pis).
 - Azure (Data and Integration modules only): Blob backups + Storage Queue, estimated under $1/month; priced and approved before creation, with a budget alert.
@@ -76,7 +89,7 @@ Larkspur Logistics (fictional) opens a regional warehouse. Staff need shipment t
 | Losing two nodes at once | etcd loses quorum and a database can lose both copies; databases come back from Azure (install guide, step 8) |
 | Data on local disks | Two instances per database on different nodes (ADR-0010); continuous WAL archiving and nightly backups to Azure; restore drill passed (ADR-0008) |
 | Audit log trigger can be dropped by the app's database role (table owner) | Guards against bugs and mistakes; a separate audit role without UPDATE/DELETE rights is the upgrade path (ADR-0006) |
-| Sync has no receiver yet; queued messages wait in Azure | Messages never expire; an Azure Function or Logic App reads them in Phase 2 and dedupes by event_id (ADR-0009) |
+| One receiver; a message it cannot read is kept for only 7 days | The queues keep messages until read; poison messages are checked hourly and emailed through healthchecks.io (ADR-0014) |
 | One DNS server (lark-dns-01) | Only the site's names stop resolving if it is down; the sites keep running (ADR-0011) |
 | Switch firmware end-of-life | Admin access limited to the home network |
 | Alerts depend on the cluster: Prometheus runs on one node, and a site-wide power or network loss sends no email | healthchecks.io dead man's switch emails when Alertmanager's Watchdog pings stop (about 5 to 8 minutes); a UPS is the hardware fix |
