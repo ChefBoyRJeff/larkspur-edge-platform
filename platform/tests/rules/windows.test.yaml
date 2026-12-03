@@ -1,0 +1,245 @@
+# Unit tests for platform/config/monitoring/windows-rules.yaml (run.sh extracts the rules).
+# Made-up series; one sample a minute. "0x10" means the value 0 for 11 samples.
+rule_files:
+  - generated/windows.yaml
+evaluation_interval: 1m
+
+tests:
+  # A down domain controller is critical after 3 minutes; lark-sync01 is only a warning.
+  - name: WindowsServerDown
+    interval: 1m
+    input_series:
+      - series: 'up{job="windows", host="lark-dc01", instance="192.168.1.52:9182"}'
+        values: '0x10'
+      - series: 'up{job="windows", host="lark-hv01", instance="192.168.1.51:9182"}'
+        values: '1x10'
+      - series: 'up{job="windows", host="lark-sync01", instance="192.168.1.53:9182"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WindowsServerDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WindowsServerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182"}
+            exp_annotations:
+              summary: lark-dc01 is not answering Prometheus
+              description: "The windows_exporter on lark-dc01 (192.168.1.52:9182) has not answered for 3 minutes: the server, its network or the exporter is down."
+              runbook: docs/runbooks/alerts.md#windowsserverdown
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-sync01, instance: "192.168.1.53:9182"}
+            exp_annotations:
+              summary: lark-sync01 is not answering Prometheus
+              description: "The windows_exporter on lark-sync01 (192.168.1.53:9182) has not answered for 3 minutes: the server, its network or the exporter is down."
+              runbook: docs/runbooks/alerts.md#windowsserverdown
+
+  # Fewer than 3 targets (the ScrapeConfig lost one) fires after 10 minutes; 3 targets, even down, do not.
+  - name: WindowsServersMissing
+    interval: 1m
+    input_series:
+      - series: 'up{job="windows", host="lark-dc01", instance="192.168.1.52:9182"}'
+        values: '1x15'
+      - series: 'up{job="windows", host="lark-hv01", instance="192.168.1.51:9182"}'
+        values: '1x15'
+      - series: 'up{job="windows", host="lark-sync01", instance="192.168.1.53:9182"}'
+        values: '0x4 stale'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: WindowsServersMissing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: WindowsServersMissing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WindowsServersMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring}
+            exp_annotations:
+              summary: Windows servers are missing from Prometheus
+              description: Fewer than 3 Windows servers have been scrape targets for 10 minutes; the ScrapeConfig windows-servers may be missing.
+              runbook: docs/runbooks/alerts.md#windowsserversmissing
+
+  # No targets at all still fires (the "or vector(0)").
+  - name: WindowsServersMissing with no targets
+    interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WindowsServersMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring}
+            exp_annotations:
+              summary: Windows servers are missing from Prometheus
+              description: Fewer than 3 Windows servers have been scrape targets for 10 minutes; the ScrapeConfig windows-servers may be missing.
+              runbook: docs/runbooks/alerts.md#windowsserversmissing
+
+  # NTDS stopped: critical after 3 minutes. W32Time stopped: warning after 10. The exporter's
+  # own service never alerts here (WindowsServerDown covers it).
+  - name: WindowsServiceNotRunning
+    interval: 1m
+    input_series:
+      - series: 'windows_service_state{job="windows", host="lark-dc01", instance="192.168.1.52:9182", service="NTDS", state="running"}'
+        values: '0x12'
+      - series: 'windows_service_state{job="windows", host="lark-dc01", instance="192.168.1.52:9182", service="DNS", state="running"}'
+        values: '1x12'
+      - series: 'windows_service_state{job="windows", host="lark-sync01", instance="192.168.1.53:9182", service="W32Time", state="running"}'
+        values: '0x12'
+      - series: 'windows_service_state{job="windows", host="lark-sync01", instance="192.168.1.53:9182", service="windows_exporter", state="running"}'
+        values: '0x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WindowsServiceNotRunning
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182", service: NTDS, state: running}
+            exp_annotations:
+              summary: NTDS is not running on lark-dc01
+              description: The service NTDS on lark-dc01 has not been running for 3 minutes.
+              runbook: docs/runbooks/alerts.md#windowsservicenotrunning
+      - eval_time: 10m
+        alertname: WindowsServiceNotRunning
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182", service: NTDS, state: running}
+            exp_annotations:
+              summary: NTDS is not running on lark-dc01
+              description: The service NTDS on lark-dc01 has not been running for 3 minutes.
+              runbook: docs/runbooks/alerts.md#windowsservicenotrunning
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-sync01, instance: "192.168.1.53:9182", service: W32Time, state: running}
+            exp_annotations:
+              summary: W32Time is not running on lark-sync01
+              description: The service W32Time on lark-sync01 has not been running for 10 minutes.
+              runbook: docs/runbooks/alerts.md#windowsservicenotrunning
+
+  # C: at 10% free: warning after 15 minutes. D: at 3% free: critical after 5 minutes, and the
+  # warning as well after 15 (Alertmanager's inhibition hides the warning). Volumes without a
+  # drive letter (recovery partitions) are ignored.
+  - name: WindowsDiskSpaceLow
+    interval: 1m
+    input_series:
+      - series: 'windows_logical_disk_free_bytes{job="windows", host="lark-hv01", instance="192.168.1.51:9182", volume="C:"}'
+        values: '10x20'
+      - series: 'windows_logical_disk_size_bytes{job="windows", host="lark-hv01", instance="192.168.1.51:9182", volume="C:"}'
+        values: '100x20'
+      - series: 'windows_logical_disk_free_bytes{job="windows", host="lark-dc01", instance="192.168.1.52:9182", volume="D:"}'
+        values: '3x20'
+      - series: 'windows_logical_disk_size_bytes{job="windows", host="lark-dc01", instance="192.168.1.52:9182", volume="D:"}'
+        values: '100x20'
+      - series: 'windows_logical_disk_free_bytes{job="windows", host="lark-dc01", instance="192.168.1.52:9182", volume="HarddiskVolume1"}'
+        values: '1x20'
+      - series: 'windows_logical_disk_size_bytes{job="windows", host="lark-dc01", instance="192.168.1.52:9182", volume="HarddiskVolume1"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WindowsDiskSpaceLow
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182", volume: "D:"}
+            exp_annotations:
+              summary: "D: on lark-dc01 is almost full"
+              description: "D: on lark-dc01 has 3.0% free."
+              runbook: docs/runbooks/alerts.md#windowsdiskspacelow
+      - eval_time: 15m
+        alertname: WindowsDiskSpaceLow
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182", volume: "D:"}
+            exp_annotations:
+              summary: "D: on lark-dc01 is almost full"
+              description: "D: on lark-dc01 has 3.0% free."
+              runbook: docs/runbooks/alerts.md#windowsdiskspacelow
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-hv01, instance: "192.168.1.51:9182", volume: "C:"}
+            exp_annotations:
+              summary: "C: on lark-hv01 is filling up"
+              description: "C: on lark-hv01 has 10.0% free."
+              runbook: docs/runbooks/alerts.md#windowsdiskspacelow
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182", volume: "D:"}
+            exp_annotations:
+              summary: "D: on lark-dc01 is filling up"
+              description: "D: on lark-dc01 has 3.0% free."
+              runbook: docs/runbooks/alerts.md#windowsdiskspacelow
+
+  - name: WindowsMemoryLow
+    interval: 1m
+    input_series:
+      - series: 'windows_memory_available_bytes{job="windows", host="lark-sync01", instance="192.168.1.53:9182"}'
+        values: '5x20'
+      - series: 'windows_memory_physical_total_bytes{job="windows", host="lark-sync01", instance="192.168.1.53:9182"}'
+        values: '100x20'
+      - series: 'windows_memory_available_bytes{job="windows", host="lark-hv01", instance="192.168.1.51:9182"}'
+        values: '40x20'
+      - series: 'windows_memory_physical_total_bytes{job="windows", host="lark-hv01", instance="192.168.1.51:9182"}'
+        values: '100x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: WindowsMemoryLow
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WindowsMemoryLow
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-sync01, instance: "192.168.1.53:9182"}
+            exp_annotations:
+              summary: lark-sync01 is low on memory
+              description: lark-sync01 has had under 10% of its memory available for 15 minutes (5.0% now).
+              runbook: docs/runbooks/alerts.md#windowsmemorylow
+
+  # lark-dc01 must use NTP and the members NT5DS. Here lark-dc01 is on its own clock (NTP 0) and
+  # lark-hv01 is right; it fires only after 30 minutes (a restart takes about 3).
+  - name: WindowsTimeSourceWrong
+    interval: 1m
+    input_series:
+      - series: 'windows_time_clock_sync_source{job="windows", host="lark-dc01", instance="192.168.1.52:9182", type="NTP"}'
+        values: '0x35'
+      - series: 'windows_time_clock_sync_source{job="windows", host="lark-dc01", instance="192.168.1.52:9182", type="NT5DS"}'
+        values: '0x35'
+      - series: 'windows_time_clock_sync_source{job="windows", host="lark-hv01", instance="192.168.1.51:9182", type="NT5DS"}'
+        values: '1x35'
+      - series: 'windows_time_clock_sync_source{job="windows", host="lark-hv01", instance="192.168.1.51:9182", type="NTP"}'
+        values: '0x35'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: WindowsTimeSourceWrong
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: WindowsTimeSourceWrong
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-dc01, instance: "192.168.1.52:9182", type: NTP}
+            exp_annotations:
+              summary: lark-dc01 is not taking time from its expected source
+              description: lark-dc01 has not used its expected time source (NTP) for 30 minutes.
+              runbook: docs/runbooks/alerts.md#windowstimesourcewrong
+
+  # A member that stopped taking time from the domain.
+  - name: WindowsTimeSourceWrong on a member
+    interval: 1m
+    input_series:
+      - series: 'windows_time_clock_sync_source{job="windows", host="lark-sync01", instance="192.168.1.53:9182", type="NT5DS"}'
+        values: '0x35'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: WindowsTimeSourceWrong
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-sync01, instance: "192.168.1.53:9182", type: NT5DS}
+            exp_annotations:
+              summary: lark-sync01 is not taking time from its expected source
+              description: lark-sync01 has not used its expected time source (NT5DS) for 30 minutes.
+              runbook: docs/runbooks/alerts.md#windowstimesourcewrong
+
+  # 1.5 s behind fires after 15 minutes (either direction); 0.5 s does not.
+  - name: WindowsClockOffset
+    interval: 1m
+    input_series:
+      - series: 'windows_time_computed_time_offset_seconds{job="windows", host="lark-sync01", instance="192.168.1.53:9182"}'
+        values: '-1.5x20'
+      - series: 'windows_time_computed_time_offset_seconds{job="windows", host="lark-hv01", instance="192.168.1.51:9182"}'
+        values: '0.5x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: WindowsClockOffset
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WindowsClockOffset
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: monitoring, job: windows, host: lark-sync01, instance: "192.168.1.53:9182"}
+            exp_annotations:
+              summary: lark-sync01's clock is off
+              description: lark-sync01's clock has been more than 1 second from its time source for 15 minutes (1.50 s now).
+              runbook: docs/runbooks/alerts.md#windowsclockoffset

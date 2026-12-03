@@ -48,5 +48,5 @@ The site runs unattended in a warehouse server room on two Raspberry Pi 5s with 
 - Alerts depend on the cluster being up. Since 11-27-2026 the healthchecks.io dead man's switch covers that: when Prometheus, Alertmanager or the whole site stops, healthchecks.io emails within about 5 to 8 minutes. It was added after the lark-k3s-01 node-loss drill, where an 11-minute outage sent no email because the only Prometheus was on the lost node.
 - The page checks go to lark-k3s-01 like the admin PC does, so losing that Pi also fails the page checks, which matches what users would see.
 - A database outage sends two emails (`LarkspurDatabaseDown` and `LarkspurTrackUnavailable`); merging them would mean changing and re-sealing the Alertmanager configuration.
-- A new alert rule needs a runbook section; a new page check needs the count in `BlackboxProbesMissing` updated.
+- A new alert rule needs a runbook section and a promtool unit test (`platform/tests/rules/`, run by CI since 12-02-2026); a new page check needs the count in `BlackboxProbesMissing` updated.
 - Measured in the dev drill: stopping the database fired `LarkspurTrackUnavailable` after about 5 minutes 30 seconds (readiness failures, a 30 s scrape, rule evaluation and the 2-minute `for`), and the RESOLVED email arrived about 5 minutes after recovery.

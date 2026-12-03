@@ -1,0 +1,199 @@
+# Unit tests for the chart's alert rules (charts/larkspur-track/templates/prometheusrule.yaml),
+# rendered for prod by run.sh. Dev renders the same rules with its own namespace.
+# Test time starts at 0 (the Unix epoch), so time() is the number of seconds since the test began.
+rule_files:
+  - generated/larkspur-track-prod.yaml
+evaluation_interval: 1m
+
+tests:
+  - name: LarkspurTrackDown
+    interval: 1m
+    input_series:
+      - series: 'up{job="larkspur-track", namespace="larkspur-prod", pod="larkspur-track-abc"}'
+        values: '0x10'
+      # Dev answering does not count for prod.
+      - series: 'up{job="larkspur-track", namespace="larkspur-dev", pod="larkspur-track-def"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: LarkspurTrackDown
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: LarkspurTrackDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: larkspur-prod}
+            exp_annotations:
+              summary: Larkspur Track in larkspur-prod is down
+              description: No web pod has answered Prometheus for 2 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurtrackdown
+
+  - name: LarkspurTrackUnavailable
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="larkspur-prod", deployment="larkspur-track", job="kube-state-metrics"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LarkspurTrackUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: larkspur-prod, deployment: larkspur-track, job: kube-state-metrics}
+            exp_annotations:
+              summary: Larkspur Track in larkspur-prod has no ready pods
+              description: No web pod has been ready for 2 minutes; check the database first.
+              runbook: docs/runbooks/alerts.md#larkspurtrackunavailable
+
+  # 10% of real requests failing for 10 minutes; health-check failures are not counted.
+  - name: LarkspurTrackHighErrorRate
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="200"}'
+        values: '0+90x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/shipments", status="502"}'
+        values: '0+10x30'
+      - series: 'larkspur_http_requests_total{namespace="larkspur-prod", route="/readyz", status="503"}'
+        values: '0+500x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LarkspurTrackHighErrorRate
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LarkspurTrackHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: More than 5% of requests to Larkspur Track in larkspur-prod fail
+              description: Over 5% of requests have returned a 5xx error for 10 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurtrackhigherrorrate
+
+  # Every request takes 1-2.5 seconds: the 95th percentile is over 1 second.
+  - name: LarkspurTrackSlow
+    interval: 1m
+    input_series:
+      - series: 'larkspur_http_request_duration_seconds_bucket{namespace="larkspur-prod", route="/shipments", le="1.0"}'
+        values: '0x30'
+      - series: 'larkspur_http_request_duration_seconds_bucket{namespace="larkspur-prod", route="/shipments", le="2.5"}'
+        values: '0+100x30'
+      - series: 'larkspur_http_request_duration_seconds_bucket{namespace="larkspur-prod", route="/shipments", le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LarkspurTrackSlow
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: LarkspurTrackSlow
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Larkspur Track in larkspur-prod is slow
+              description: The slowest 5% of requests have taken over 1 second for 15 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurtrackslow
+
+  # 3 failed sign-ins a minute: more than 20 in 15 minutes from about the 8th minute; no "for".
+  - name: LarkspurTrackManyFailedSignIns
+    interval: 1m
+    input_series:
+      - series: 'larkspur_sign_ins_total{namespace="larkspur-prod", result="failure", method="password"}'
+        values: '0+3x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LarkspurTrackManyFailedSignIns
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: LarkspurTrackManyFailedSignIns
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Many failed sign-ins to Larkspur Track in larkspur-prod
+              description: More than 20 sign-ins have failed in 15 minutes; check the audit log.
+              runbook: docs/runbooks/alerts.md#larkspurtrackmanyfailedsignins
+
+  # Bad-release drill case (11-27-2026): the migration image cannot be pulled.
+  - name: LarkspurReleaseStuck
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="larkspur-prod", pod="larkspur-track-migrate-x", container="migrate", reason="ImagePullBackOff"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LarkspurReleaseStuck
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LarkspurReleaseStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: larkspur-prod}
+            exp_annotations:
+              summary: A Larkspur Track release in larkspur-prod cannot start
+              description: A migration, web or sync container has been unable to start, or the migration has failed, for 5 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurreleasestuck
+
+  - name: LarkspurReleaseStuck on a failed migration
+    interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="larkspur-prod", job_name="larkspur-track-migrate", condition="true"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LarkspurReleaseStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: larkspur-prod}
+            exp_annotations:
+              summary: A Larkspur Track release in larkspur-prod cannot start
+              description: A migration, web or sync container has been unable to start, or the migration has failed, for 5 minutes.
+              runbook: docs/runbooks/alerts.md#larkspurreleasestuck
+
+  - name: LarkspurSyncWorkerDown
+    interval: 1m
+    input_series:
+      - series: 'up{namespace="larkspur-prod", pod="larkspur-track-sync-7d9f-abc", job="larkspur-track-sync"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LarkspurSyncWorkerDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LarkspurSyncWorkerDown
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: larkspur-prod}
+            exp_annotations:
+              summary: The Larkspur Track sync worker in larkspur-prod is down
+              description: Prometheus has not reached the sync worker for 5 minutes; events wait in the outbox.
+              runbook: docs/runbooks/alerts.md#larkspursyncworkerdown
+
+  # Uplink cut: the oldest unsent event ages one minute a minute from 25 minutes old; over 30
+  # minutes at the 6th minute, firing 5 minutes later.
+  - name: LarkspurSyncBacklog
+    interval: 1m
+    input_series:
+      - series: 'larkspur_outbox_oldest_pending_seconds{namespace="larkspur-prod", pod="larkspur-track-sync-7d9f-abc"}'
+        values: '1500+60x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LarkspurSyncBacklog
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LarkspurSyncBacklog
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: larkspur-prod}
+            exp_annotations:
+              summary: Shipment events from larkspur-prod have not reached Azure for 30 minutes
+              description: The oldest unsent outbox event is more than 30 minutes old.
+              runbook: docs/runbooks/alerts.md#larkspursyncbacklog
+
+  # Last round at time 0: more than 15 minutes ago from the 16th minute, firing 5 minutes later.
+  - name: LarkspurSyncStalled
+    interval: 1m
+    input_series:
+      - series: 'larkspur_sync_last_round_timestamp_seconds{namespace="larkspur-prod", pod="larkspur-track-sync-7d9f-abc"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LarkspurSyncStalled
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: LarkspurSyncStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: larkspur-prod}
+            exp_annotations:
+              summary: The Larkspur Track sync worker in larkspur-prod is stuck
+              description: The sync worker has not completed a round for 15 minutes.
+              runbook: docs/runbooks/alerts.md#larkspursyncstalled
