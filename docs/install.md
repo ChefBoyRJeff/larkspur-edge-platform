@@ -93,7 +93,7 @@ A new database cannot archive into an Azure path that already holds WAL, so each
 Merge the change. After the databases are healthy, restart the web and sync pods (they read the new database password only at start), then take a base backup in each environment (`docs/runbooks/backups.md`, "Take a backup now").
 
 ## 9. Windows servers and the domain
-Follow `docs/runbooks/active-directory.md`, "Rebuild from scratch", steps 1-12: firmware, Windows Server on lark-hv01, Hyper-V and the `LAN` switch, lark-dc01 from `windows/lark-hv01/New-DcVm.ps1` (a fixed-size 60 GB disk), promotion to the forest `ad.larkspur.home.arpa`, DNS, the Pi-hole play again (`--limit lark-dns-01`, which must now pass), `LARKSPUR\jeff.admin`, the join, and IPv4 only. Every password goes into Bitwarden as it is created.
+Follow `docs/runbooks/active-directory.md`, "Rebuild from scratch", steps 1-12: firmware, Windows Server on lark-hv01, Hyper-V and the `LAN` switch, the VM drive V: on the NVMe SSD, lark-dc01 from `windows/lark-hv01/New-DcVm.ps1` (fixed-size disks under `V:\Hyper-V`, with a separate disk N: for the AD files), promotion to the forest `ad.larkspur.home.arpa` with the database, logs and SYSVOL on N:, DNS, the Pi-hole play again (`--limit lark-dns-01`, which must now pass), `LARKSPUR\jeff.admin`, the join, and IPv4 only. Every password goes into Bitwarden as it is created.
 
 Then, in the same runbook:
 - **Time:** lark-dc01 takes its time from the internet, plus the scheduled task `\Larkspur\Time re-sync after start` ("Time"). Without it the domain runs on lark-dc01's own clock.
