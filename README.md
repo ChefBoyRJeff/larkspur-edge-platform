@@ -4,7 +4,7 @@
 
 **Larkspur Track**: an offline-first shipment tracking system for a (fictional) Larkspur Logistics regional warehouse, running on a three-server **k3s** Kubernetes cluster of Raspberry Pis that survives losing any one node, built and operated with production practices: Ansible, GitHub Actions, Argo CD (GitOps), cert-manager, Sealed Secrets, CloudNativePG, Prometheus/Grafana, and Azure for off-site backups, sync and a serverless queue receiver. A Windows Server 2025 Hyper-V host runs the site's Active Directory, synced to Microsoft Entra ID for single sign-on.
 
-> **Status:** v2.0.0 released ([release notes](docs/releases/v2.0.0.md); [v1.0.0](docs/releases/v1.0.0.md)). Phase 2 is done: high availability, site DNS, Active Directory with Entra ID sign-in, and the Azure queue receiver. See [docs/plan.md](docs/plan.md).
+> **Status:** v2.1.0 released ([release notes](docs/releases/v2.1.0.md); [v2.0.0](docs/releases/v2.0.0.md), [v1.0.0](docs/releases/v1.0.0.md)). Phase 3 is done: monitoring of the Windows servers, unit tests for every alert rule, an install guide for the whole site with a read-only site check, and shipment edits with a receiving dock. See [docs/plan.md](docs/plan.md).
 
 | Host | Hardware | Role |
 |---|---|---|
@@ -174,7 +174,7 @@ Dashboards: https://grafana.larkspur.home.arpa (**Larkspur Track** shows the SLO
 | windows/ | Windows server scripts: lark-hv01/New-DcVm.ps1 (creates the domain controller VM) |
 | azure/ | Bicep and scripts for the Azure side: backup storage, sync queues and the queue receiver, budgets, per-environment backup and sync credentials |
 | receiver/ | The queue receiver (Azure Functions, Python): processing rules, Table storage adapter, the hourly poison-queue check, tests |
-| docs/ | Plan, [install guide](docs/install.md) (rebuild from blank SD cards), [architecture decision records](docs/adr/README.md), runbooks, [interview guide](docs/interview-guide.md), [release notes](docs/releases/v1.0.0.md), AI-use log |
+| docs/ | Plan, [install guide](docs/install.md) (rebuild the whole site), [architecture decision records](docs/adr/README.md), runbooks, [interview guide](docs/interview-guide.md), release notes ([v2.1.0](docs/releases/v2.1.0.md), [v2.0.0](docs/releases/v2.0.0.md), [v1.0.0](docs/releases/v1.0.0.md)), AI-use log |
 | .github/ | CI: pull request checks, multi-arch image builds to GHCR (amd64 + arm64), Dependabot |
 
 Larkspur Logistics is fictional. All data in this repository is synthetic.

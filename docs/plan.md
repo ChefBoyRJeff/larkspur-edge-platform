@@ -72,6 +72,7 @@ Work is named for what it does; there are no numbered modules from here on.
 | lark-dc01 on a fixed-size disk | Convert the domain controller's virtual disk from dynamically expanding to fixed size (Microsoft's guidance) | Domain checks pass afterwards | Done 12-02-2026 (#128): 425 s offline; lark-hv01's secure channel had to be reset afterwards, now part of the planned-downtime procedure |
 | Install guide end to end | The guide covers the whole site in build order; a read-only site check | The site check passes | Done 12-02-2026 (#129): 26 of 26 checks on the running site; the guide has not been run on blank hardware |
 | Alert rule unit tests | promtool tests for every alert rule, run in CI | A broken rule fails the pull request | Done 12-02-2026 (#131): 46 tests over all 32 alerts pass in CI with promtool 3.16.0; three rules broken on purpose each failed the run |
+| Release | Release notes, README status, tag | Tagged v2.1 | Done 12-04-2026: v2.1.0 (docs/releases/v2.1.0.md) |
 | Next | The AD database, logs and SYSVOL on their own virtual disk; the VM disks off lark-hv01's system drive; lark-sync01 on a fixed-size disk; a second domain controller on other hardware; running the install guide on spare hardware; SSDs (not approved); backing up the Sealed Secrets key | Each with a check before and after | Not started |
 
 ## 6. Cost
