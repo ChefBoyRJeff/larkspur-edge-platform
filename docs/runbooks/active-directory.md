@@ -24,7 +24,7 @@ Passwords (all in the password manager): lark-hv01 local Administrator, lark-dc0
 About two hours. Order matters: the DNS steps assume the earlier ones.
 
 1. **Firmware (F2):** Virtualization and VT for Direct I/O on, TPM 2.0 on and activated, Secure Boot on, UEFI boot.
-2. **Install lark-hv01** from the Windows Server 2025 evaluation ISO (Microsoft Evaluation Center; the build used was `26100.32230…SERVER_EVAL_x64FRE_en-us.iso`, SHA-256 `7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51`). Choose a Desktop Experience edition. The running system is on the SanDisk SATA SSD (disk 0, C:), checked on 12-02-2026; the NVMe SSD (disk 1) holds G: "Windows" and D: "System Reserved", an older installation that was not investigated.
+2. **Install lark-hv01** from the Windows Server 2025 evaluation ISO (Microsoft Evaluation Center; the build used was `26100.32230…SERVER_EVAL_x64FRE_en-us.iso`, SHA-256 `7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51`). Choose a Desktop Experience edition and install it on the SanDisk SATA SSD (disk 0, C:). The NVMe SSD (disk 1) is kept for the VMs (step 5); until 12-04-2026 it held an older Windows installation, which was erased then.
 3. **sconfig on the console:** network → static 192.168.1.51/24, gateway 192.168.1.254, DNS 192.168.1.202 then 192.168.1.254; Remote Desktop on (Network Level Authentication only); time zone Eastern; computer name `lark-hv01`; restart.
 4. **Over Remote Desktop, PowerShell as administrator:** network type Private, ping from the LAN, Hyper-V, and the site-name rule (the gateway's IPv6 DNS answers "does not exist" for site names, as on the admin PC, ADR-0011):
    ```powershell
@@ -35,18 +35,24 @@ About two hours. Order matters: the DNS steps assume the earlier ones.
    Install-WindowsFeature Hyper-V -IncludeManagementTools
    Restart-Computer
    ```
-5. **Virtual switch** (the network drops for a few seconds; the address moves to `vEthernet (LAN)`):
+5. **Virtual switch** (the network drops for a few seconds; the address moves to `vEthernet (LAN)`), and **the VM drive** V: "VMs" on the NVMe SSD, so the VM disk files are off the host's system drive (check `Get-Disk` first: disk 1 must be the Toshiba NVMe; this erases it):
    ```powershell
    New-VMSwitch -Name 'LAN' -NetAdapterName (Get-NetAdapter -Physical | Where-Object Status -eq 'Up').Name -AllowManagementOS $true
+   Clear-Disk -Number 1 -RemoveData -RemoveOEM -Confirm:$false
+   Initialize-Disk -Number 1 -PartitionStyle GPT
+   New-Partition -DiskNumber 1 -UseMaximumSize -DriveLetter V | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'VMs' -Confirm:$false
+   New-Item -ItemType Directory 'V:\Hyper-V\Virtual Hard Disks' -Force
+   Set-VMHost -VirtualMachinePath 'V:\Hyper-V' -VirtualHardDiskPath 'V:\Hyper-V\Virtual Hard Disks'
    ```
-6. **Copy the ISO and `windows/lark-hv01/New-DcVm.ps1`** to `C:\ISO` and `C:\Scripts` (SMB rule above), then `C:\Scripts\New-DcVm.ps1 -IsoPath <iso>`, `Start-VM lark-dc01; vmconnect localhost lark-dc01`, press a key to boot from the DVD and install **Standard Evaluation without Desktop Experience** (Server Core).
-7. **lark-dc01's network and name** (PowerShell Direct as the local `Administrator`): static 192.168.1.52/24, gateway 192.168.1.254, DNS 192.168.1.202 and 192.168.1.254 for now, Private, ping rule, time zone Eastern, `Rename-Computer lark-dc01`, restart. If `Set-NetConnectionProfile` says the network is "Identifying...", wait and run it again.
-8. **Promote** (needs the DSRM password in `$dsrm`); restart afterwards. The first start takes 5-10 minutes ("Applying computer settings"):
+6. **Copy the ISO and `windows/lark-hv01/New-DcVm.ps1`** to `C:\ISO` and `C:\Scripts` (SMB rule above), then `C:\Scripts\New-DcVm.ps1 -IsoPath <iso>` (creates the VM under `V:\Hyper-V` with a 60 GB system disk and a 10 GB disk for the AD files, both fixed size), `Start-VM lark-dc01; vmconnect localhost lark-dc01`, press a key to boot from the DVD and install **Standard Evaluation without Desktop Experience** (Server Core).
+7. **lark-dc01's network and name** (PowerShell Direct as the local `Administrator`): static 192.168.1.52/24, gateway 192.168.1.254, DNS 192.168.1.202 and 192.168.1.254 for now, Private, ping rule, time zone Eastern, `Rename-Computer lark-dc01`, restart. If `Set-NetConnectionProfile` says the network is "Identifying...", wait and run it again. Then format the AD disk as N: "NTDS" inside the VM: `Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Initialize-Disk -PartitionStyle GPT -PassThru | New-Partition -UseMaximumSize -DriveLetter N | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'NTDS' -Confirm:$false`.
+8. **Promote** (needs the DSRM password in `$dsrm`) with the database, logs and SYSVOL on N:; restart afterwards. (The original build put them on C:; the database and logs were moved to N: on 12-04-2026 and SYSVOL stayed on C:, see "Storage". Choosing the paths at promotion is how Microsoft supports placing SYSVOL; this rebuild variant has not been run.) The first start takes 5-10 minutes ("Applying computer settings"):
    ```powershell
    Invoke-Command -VMName lark-dc01 -Credential $dcCred -ArgumentList $dsrm.Password -ScriptBlock { param($safeMode)
      Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
      Test-ADDSForestInstallation -DomainName 'ad.larkspur.home.arpa' -DomainNetbiosName 'LARKSPUR' -InstallDns -SafeModeAdministratorPassword $safeMode
-     Install-ADDSForest -DomainName 'ad.larkspur.home.arpa' -DomainNetbiosName 'LARKSPUR' -InstallDns -SafeModeAdministratorPassword $safeMode -NoRebootOnCompletion -Force
+     Install-ADDSForest -DomainName 'ad.larkspur.home.arpa' -DomainNetbiosName 'LARKSPUR' -InstallDns -SafeModeAdministratorPassword $safeMode `
+       -DatabasePath 'N:\NTDS' -LogPath 'N:\NTDS' -SysvolPath 'N:\SYSVOL' -NoRebootOnCompletion -Force
      shutdown.exe /r /t 5 }
    ```
 9. **After promotion** (now as `LARKSPUR\Administrator`): forwarder to Pi-hole, the domain controller's DNS on itself, and **register its own host record**, which is missing if it was promoted while its DNS pointed at Pi-hole:
@@ -116,11 +122,31 @@ Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
 | KDC 7, blank account name, lookup type 0x108 | Known Windows Server 2025 issue; Microsoft says it can be ignored when the account name is blank |
 | KDC 19 and 29 (no certificate for smart card / PKINIT logon) | The domain has no certificate authority; something tried certificate sign-in (seen when lark-sync01 restarted); password Kerberos is unaffected |
 | WinRM 10149 / 10154 at start-up (`WSMAN/` SPNs) | Remoting uses the `HTTP/` class, which maps to the computer's `HOST/` SPN |
-| disk 32 (write cache) | Logged for the virtual disk at each start; see the storage note below |
+| disk 32 (write cache) | Logged for the virtual disk at each start; see "Storage" |
+| Directory Service 1539 (could not disable the disk write cache, `n:`) | Logged at every AD DS start since promotion (10 of 10 by 12-04-2026, naming `c:` before the move); a Hyper-V virtual disk does not let AD switch its cache off. The power-loss protection Microsoft asks of the host's disks is a known limit ("Storage") |
+| Directory Service 3051 and 3054 (per-attribute authorization on LDAP add, implicit owner rights on `nTSecurityDescriptor`: "warning events will be logged, but no requests will be blocked") | Logged at every AD DS start since 11-28-2026. These are not noise: they say two LDAP protections Microsoft added in 2021 (https://go.microsoft.com/fwlink/?linkid=2174032) are in warn-only mode on this forest. Follow-up: read the forest's `dSHeuristics` and decide on enforcement (a forest-wide change, so planned separately) |
 | DNS-Client 1014 at start-up | lark-dc01 asks its own DNS server before that server has started |
 | TPM-WMI 1040 (attestation) | About the VM's virtual TPM; nothing here uses device health attestation; cause not investigated |
 
-A real problem shows as anything else, or as one of these recurring outside a start-up. **Storage note:** Microsoft's guidance for a domain controller on Hyper-V prefers fixed-size virtual disks, the AD database, logs and SYSVOL on their own virtual disk, and the disk files on a drive other than the host's system drive. lark-dc01's 60 GB disk was converted from dynamically expanding to **fixed size** on 12-02-2026 (`C:\Hyper-V\lark-dc01\lark-dc01-fixed.vhdx`; `Convert-VHD` took 407 s, lark-dc01 was off for 425 s; the installation ISO was ejected and the first boot device set to the disk). The AD files are still on C: inside the VM (`C:\Windows\NTDS`, `C:\Windows\SYSVOL`) and the disk file on lark-hv01's C:; both are follow-ups.
+A real problem shows as anything else, or as one of these recurring outside a start-up.
+
+## Storage
+Microsoft's guidance for a domain controller on Hyper-V (*Virtualizing domain controllers with Hyper-V*): fixed-size virtual disks; the AD database, logs and SYSVOL on their own virtual SCSI disk; the disk files on a drive other than the host's system drive, preferably another physical drive; and host disks protected against power loss (server-class disks, a battery-backed controller, a UPS, or write caching off).
+
+| Where | What (12-04-2026) |
+|---|---|
+| lark-hv01 C: (SanDisk SATA SSD, 238 GB) | Windows only; 199.9 GB free after the VMs moved off it (98.0 GB before) |
+| lark-hv01 V: "VMs" (Toshiba NVMe, 477 GB) | `V:\Hyper-V\lark-dc01` and `V:\Hyper-V\lark-sync01`, configuration and disks; Hyper-V's defaults for new VMs and disks |
+| lark-dc01 | `lark-dc01-fixed.vhdx` 60 GB fixed (SCSI 0:0, Windows and SYSVOL); `lark-dc01-ntds.vhdx` 10 GB fixed (SCSI 0:2, N: "NTDS": `N:\NTDS\ntds.dit` and the logs) |
+| lark-sync01 | `lark-sync01-fixed.vhdx` 80 GB fixed (SCSI 0:0) |
+
+**Gaps, by decision:** SYSVOL stays on lark-dc01's C:. It is replicated by DFSR, and Microsoft documents moving a DFSR SYSVOL only by demoting and re-promoting the domain controller, which a single-DC domain cannot do; a hand move (registry, junctions, DFSR settings in AD) has no Microsoft procedure. A rebuild puts it on N: at promotion (step 8). The host's SSDs are consumer drives without a UPS, so the power-loss criterion is not met.
+
+**How it was done (12-02 to 12-04-2026)**, each reusable:
+- **Fixed-size disk for a running VM:** `Stop-VM`, `Convert-VHD -Path <dynamic> -DestinationPath <fixed> -VHDType Fixed`, `Set-VMHardDiskDrive` (same controller and location) to the new file, `Start-VM`, wait for the heartbeat, delete the old file. lark-dc01 (60 GB, on C:): Convert-VHD 407 s, 425 s offline (see "Planned downtime"). lark-sync01 (80 GB, on V:): Convert-VHD 232 s, 252 s offline; Connect Sync waited for no running cycle first, and its delta sync succeeded afterwards.
+- **Moving a VM's files while it runs (storage migration):** `Move-VMStorage -VMName <vm> -DestinationStoragePath V:\Hyper-V\<vm>`; Hyper-V switches over and deletes the source files (only empty folders remained). lark-dc01: 60 GB in 160 s, LDAP answered all 32 checks made every 5 s during the move, no generation-ID events (2170/2181) afterwards, `dcdiag /q` clean, secure channels `True`. lark-sync01: 42 GB in 109 s.
+- **AD database and logs onto their own disk:** add a fixed VHDX to the running VM's SCSI controller (`Add-VMHardDiskDrive`), format it N: inside, create `N:\NTDS` with `C:\Windows\NTDS`'s permissions, `Stop-Service NTDS -Force` (Kdc, IsmServ, DNS and DFSR stop with it), `ntdsutil "activate instance ntds" files "move db to N:\NTDS" "move logs to N:\NTDS" integrity quit quit`, start NTDS and the services it stopped. Stopping AD DS instead of restarting into DSRM is supported (Microsoft's offline-defragmentation procedure). Measured: AD DS down 38 s; integrity check successful; ntdsutil moved the files (C:\Windows\NTDS was left empty) and updated the registry; a copy taken while stopped was kept until the checks passed, then deleted. Expected side effect: Netlogon 5775 (seven "dynamic deletion of the DNS record ... failed") at the second AD DS stopped, because DNS stopped with it; the SRV records stayed and were checked. To sign in at the console while AD DS is stopped, use `.\Administrator` with the DSRM password.
+- **Afterwards:** the site check passed 26 of 26 (`platform/checks/site-check.ps1`).
 
 ## Monitoring
 All three servers run the Prometheus windows_exporter (version 0.32.2, service `windows_exporter`, port 9182), scraped by the cluster's Prometheus. Dashboard: Grafana (https://grafana.larkspur.home.arpa) → **Windows servers** (`platform/config/monitoring/windows-dashboard.yaml`). Alerts and what to do: `docs/runbooks/alerts.md#windows-servers`.

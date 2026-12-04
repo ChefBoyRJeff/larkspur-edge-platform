@@ -4,15 +4,16 @@
 - **Date:** 11-28-2026
 
 ## Context
-Phase 2 adds the corporate-IT side of the site: a Windows server, an Active Directory domain for sign-in and management, and later Entra Connect and single sign-on (Module 3). The hardware is a Dell Precision 3620 (Xeon E3-1240 v6, 32 GB ECC, 512 GB NVMe), wiped. Nothing may cost money without approval, and free options come first.
+Phase 2 adds the corporate-IT side of the site: a Windows server, an Active Directory domain for sign-in and management, and later Entra Connect and single sign-on (Module 3). The hardware is a Dell Precision 3620 (Xeon E3-1240 v6, 32 GB ECC, a 256 GB SATA SSD and a 512 GB NVMe SSD). Nothing may cost money without approval, and free options come first.
 
 ## Decision
 - **Host:** `lark-hv01`, Windows Server 2025 **evaluation** (Desktop Experience) with the Hyper-V role, at 192.168.1.51 (outside the gateway's DHCP range, .64-.253). One external virtual switch, `LAN`, on the onboard Intel I219-LM port, so VMs sit on the site network like the Pis.
-- **Domain controller:** VM `lark-dc01`, Windows Server 2025 evaluation (Server Core), 192.168.1.52. Generation 2, 2 vCPU, 4 GB fixed memory, 60 GB disk (dynamically expanding at first, converted to fixed size on 12-02-2026 as Microsoft recommends for domain controllers), Secure Boot and a virtual TPM, automatic checkpoints off (rolling a domain controller back can damage the directory), host time sync off (the domain controller is the domain's time source). Created by `windows/lark-hv01/New-DcVm.ps1`.
+- **Domain controller:** VM `lark-dc01`, Windows Server 2025 evaluation (Server Core), 192.168.1.52. Generation 2, 2 vCPU, 4 GB fixed memory, 60 GB disk (dynamically expanding at first, converted to fixed size on 12-02-2026 as Microsoft recommends for domain controllers) and, since 12-04-2026, a separate 10 GB fixed disk holding the AD database and logs (SYSVOL stays on the system disk; see the runbook's "Storage"), Secure Boot and a virtual TPM, automatic checkpoints off (rolling a domain controller back can damage the directory), host time sync off (the domain controller is the domain's time source). Created by `windows/lark-hv01/New-DcVm.ps1`.
 - **Domain:** forest and domain `ad.larkspur.home.arpa`, NetBIOS name `LARKSPUR`, DNS installed on the domain controller. A subdomain of the site's existing name: `home.arpa` is reserved for home networks (RFC 8375), so it can never clash with a public domain.
 - **DNS both ways:** Pi-hole forwards `ad.larkspur.home.arpa` to lark-dc01 (one dnsmasq line in the Ansible role, #103); lark-dc01 forwards every other name to Pi-hole, with root hints as a fallback. The domain controller's own DNS client points at itself (192.168.1.52, then 127.0.0.1).
 - **Accounts:** daily administration as `LARKSPUR\jeff.admin` (Domain Admins). The built-in `Administrator` is kept as a break-glass account; the Directory Services Restore Mode (DSRM) password is separate. All three live in the password manager.
 - **lark-hv01 is joined to the domain.** Domain Admins are local administrators on it.
+- **Storage (12-04-2026):** Windows on the SATA SSD (C:); every VM file on the NVMe SSD (V: "VMs"), so VM disks are off the host's system drive. VMs were moved there with storage migration while running.
 
 ## Alternatives considered
 - **Windows 10/11 Pro as the host:** includes Hyper-V at no cost, but the Dell had no OS and no Pro licence.

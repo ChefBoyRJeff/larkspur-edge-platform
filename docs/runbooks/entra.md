@@ -114,7 +114,7 @@ Before it expires, or at once if it was exposed:
 | `Import-Module ADSync` fails | Running in PowerShell 7 | Use Windows PowerShell 5.1 |
 
 ## Rebuild lark-sync01
-1. **Create the VM on lark-hv01** with `windows/lark-hv01/New-DcVm.ps1` (`-Name lark-sync01`). Then set 6 GB of memory and an 80 GB disk with `Set-VMMemory` and `Resize-VHD`.
+1. **Create the VM on lark-hv01** with `windows/lark-hv01/New-DcVm.ps1 -Name lark-sync01 -AdDiskGB 0` (under `V:\Hyper-V`, fixed-size disk, no AD disk). Then set 6 GB of memory and an 80 GB disk with `Set-VMMemory` and `Resize-VHD` (the disk stays fixed size; the running VM's disk was converted to fixed size on 12-04-2026, `docs/runbooks/active-directory.md`, Storage).
 2. **Install Windows Server 2025** (Desktop Experience). If the recovery partition sits right after C:, move it to the end before extending C: (`reagentc /disable`, delete it, extend C:, create a 1 GB partition with ID `de94bba4-06d1-4d40-a16a-bfd50179d6ac` and attributes `0x8000000000000001`, `reagentc /enable`).
 3. **Configure Windows:**
    - Static address 192.168.1.53, DNS 192.168.1.52, then 192.168.1.202.
