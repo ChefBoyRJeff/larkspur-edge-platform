@@ -124,11 +124,31 @@ Expected `dcdiag /q` noise on this domain controller (checked 12-01-2026):
 | WinRM 10149 / 10154 at start-up (`WSMAN/` SPNs) | Remoting uses the `HTTP/` class, which maps to the computer's `HOST/` SPN |
 | disk 32 (write cache) | Logged for the virtual disk at each start; see "Storage" |
 | Directory Service 1539 (could not disable the disk write cache, `n:`) | Logged at every AD DS start since promotion (10 of 10 by 12-04-2026, naming `c:` before the move); a Hyper-V virtual disk does not let AD switch its cache off. The power-loss protection Microsoft asks of the host's disks is a known limit ("Storage") |
-| Directory Service 3051 and 3054 (per-attribute authorization on LDAP add, implicit owner rights on `nTSecurityDescriptor`: "warning events will be logged, but no requests will be blocked") | Logged at every AD DS start since 11-28-2026. These are not noise: they say two LDAP protections Microsoft added in 2021 (https://go.microsoft.com/fwlink/?linkid=2174032) are in warn-only mode on this forest. Follow-up: read the forest's `dSHeuristics` and decide on enforcement (a forest-wide change, so planned separately) |
+| Directory Service 3050 and 3053 (per-attribute authorization on LDAP add and implicit owner rights on `nTSecurityDescriptor` are enforced) | Expected since 12-10-2026, when the two LDAP protections were switched from warn-only to enforced ("LDAP protections" below). Before that, every AD DS start since 11-28-2026 logged the warn-only versions, 3051 and 3054. 3044, 3045 or 3046 would mean an operation was blocked, which is a real problem |
 | DNS-Client 1014 at start-up | lark-dc01 asks its own DNS server before that server has started |
 | TPM-WMI 1040 (attestation) | About the VM's virtual TPM; nothing here uses device health attestation; cause not investigated |
 
 A real problem shows as anything else, or as one of these recurring outside a start-up.
+
+## LDAP protections
+In 2021 Microsoft added two protections for LDAP add and modify operations (KB5008383, https://go.microsoft.com/fwlink/?linkid=2174032): checking per-attribute permissions when an object is created, and not giving the creator implicit owner rights over the new object's security descriptor. A forest starts with both in audit mode, which only logs what would have been blocked. Characters 28 and 29 of the forest's `dSHeuristics` attribute (on `CN=Directory Service,CN=Windows NT,CN=Services` in the configuration partition) control them: 0 audit, 1 enforce, 2 off. If the string is at least 10 characters long, character 10 must be `1`, and if it is at least 20, character 20 must be `2`.
+
+| When | What |
+|---|---|
+| 12-10-2026 04:10 PM, before | `dSHeuristics` not set (audit). Since 11-28-2026 the Directory Service log had 14 of each warning (3051, 3054), one per AD DS start, and 0 operations that would have been blocked (3047-3049, 3056) |
+| 12-10-2026 04:56 PM, change | Set to `00000000010000000002000000011` (characters 10 = 1, 20 = 2, 28 = 1, 29 = 1) and read back. lark-dc01 logged 3050 and 3053 (enforced) the same second; no restart was needed |
+| Right after | The toolkit's AD live tests (create and delete an OU, users and groups, add members) passed 17 of 17; a Connect Sync delta cycle at 05:23 PM read and exported with no errors; 0 blocked operations (3044-3046) |
+
+Check for blocked operations after any change to accounts, groups or Connect Sync, on lark-dc01:
+```powershell
+Get-WinEvent -FilterHashtable @{ LogName = 'Directory Service'; Id = 3044, 3045, 3046 } -ErrorAction SilentlyContinue
+```
+Nothing returned means nothing was blocked. Undo (back to audit mode), from the admin PC with the AD module:
+```powershell
+$cred = Get-Credential LARKSPUR\jeff.admin
+$dn = "CN=Directory Service,CN=Windows NT,CN=Services,$((Get-ADRootDSE -Server lark-dc01.ad.larkspur.home.arpa -Credential $cred).configurationNamingContext)"
+Set-ADObject -Identity $dn -Clear dSHeuristics -Server lark-dc01.ad.larkspur.home.arpa -Credential $cred
+```
 
 ## Storage
 Microsoft's guidance for a domain controller on Hyper-V (*Virtualizing domain controllers with Hyper-V*): fixed-size virtual disks; the AD database, logs and SYSVOL on their own virtual SCSI disk; the disk files on a drive other than the host's system drive, preferably another physical drive; and host disks protected against power loss (server-class disks, a battery-backed controller, a UPS, or write caching off).
