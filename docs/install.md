@@ -49,6 +49,13 @@ Follow `docs/runbooks/bootstrap-argocd.md`. After `kubectl apply -f platform/boo
 
 **Expected at this point:** the SealedSecrets in Git cannot be decrypted, because the new Sealed Secrets controller has a new key. Alertmanager, Grafana, the database backups and the sync workers wait for their secrets (step 7), and the databases wait for step 8.
 
+**If you have the offline key backup** ("Known limits"), restore it now instead of re-sealing everything in step 7 (the commands are from the Sealed Secrets README, for a Helm install):
+```powershell
+kubectl apply -f <path to the backup file>
+kubectl delete pod -n kube-system -l app.kubernetes.io/name=sealed-secrets
+```
+The controller restarts with the old key next to its new one and decrypts the sealed files in Git. Delete the copy you applied from, then check that the pods that were waiting for their secrets (Alertmanager, Grafana, the database backups, the sync workers) start within a few minutes. Step 7 is then only needed for a secret sealed after the backup was made. Not yet tested on a rebuilt cluster.
+
 ## 5. Trust the new root CA and name the sites (PowerShell)
 cert-manager creates a new Larkspur Labs Root CA on every new cluster. Trust it for your Windows user only:
 ```powershell
@@ -145,7 +152,7 @@ The script cannot check these; do them by hand once:
 | Domain controller | `dcdiag /q` on lark-dc01 shows only the expected events (`docs/runbooks/active-directory.md`, "Windows Update") |
 
 ## Known limits
-- **The Sealed Secrets key is not backed up**, so every new cluster needs step 7. Backing it up (`kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml`) would let the sealed files in Git work again, but the file is as sensitive as all the secrets together and must be kept offline.
+- **The Sealed Secrets key is backed up by hand, offline.** On 12-10-2026 the cluster's one key (created 11-24-2026) was exported with `kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml` to a file that is kept offline and never committed: it can decrypt every sealed file, so it's as sensitive as all the secrets together. The controller makes a new key every 30 days and keeps the old ones, so a secret sealed after the next new key is not covered until the export is run again. The restore (step 4) has not been tested on a rebuilt cluster.
 - Each database has a copy on two nodes, and etcd needs two of the three servers. Losing two nodes stops the API, and can lose both copies of a database; then the databases come back only from Azure (step 8).
 - All nodes run from SD cards; see ADR-0010 for what that costs during a node loss.
 - Each new cluster has a new root CA, so every PC must trust it again (step 5).
