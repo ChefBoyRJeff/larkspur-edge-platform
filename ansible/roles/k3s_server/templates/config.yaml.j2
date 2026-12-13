@@ -15,3 +15,5 @@ etcd-arg:
 {% for arg in k3s_etcd_args %}
   - {{ arg }}
 {% endfor %}
+# Resolver file for the kubelet (CoreDNS forwards to it), written by this role (ADR-0015).
+resolv-conf: /etc/rancher/k3s/resolv.conf

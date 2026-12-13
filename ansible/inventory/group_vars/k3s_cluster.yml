@@ -9,3 +9,9 @@ k3s_api_vip: 192.168.1.50
 k3s_etcd_args:
   - heartbeat-interval=500
   - election-timeout=5000
+# Upstream DNS for CoreDNS (and pods that inherit the node's resolver), instead of the gateway's DHCP
+# resolv.conf: the AT&T gateway's DNS timed out for minutes at a time, its IPv6 address is unreachable
+# from pods, and its attlocal.net search domain doubled every lookup (ADR-0015). Same upstreams as Pi-hole.
+k3s_upstream_dns:
+  - 9.9.9.9
+  - 149.112.112.112
