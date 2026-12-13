@@ -38,6 +38,15 @@
     state: directory
     mode: "0755"
 
+- name: k3s resolver file (upstream DNS for CoreDNS)
+  ansible.builtin.template:
+    src: resolv.conf.j2
+    dest: /etc/rancher/k3s/resolv.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart k3s
+
 - name: k3s server configuration
   ansible.builtin.template:
     src: config.yaml.j2

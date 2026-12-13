@@ -300,6 +300,7 @@ Expect the email about 5 to 8 minutes after alerting stops: Alertmanager keeps `
 **Email from healthchecks.io saying "Larkspur alert pipeline" is down:** the cluster cannot alert. Check from the admin PC:
 - `kubectl get nodes` and `kubectl get pods -n monitoring -o wide`: a lost node, or Prometheus or Alertmanager not running.
 - If kubectl cannot reach the API, check the Pis' power and network first.
+- If the nodes and pods are fine but the check keeps going down and up, look at DNS: `kubectl -n monitoring logs alertmanager-kube-prometheus-stack-alertmanager-0 -c alertmanager --since=1h` showing `lookup hc-ping.com ... server misbehaving` means CoreDNS could not reach its upstream servers (dns.md, "Cluster DNS"; ADR-0015).
 healthchecks.io emails again when pings resume.
 
 **Set up or replace the check:** at healthchecks.io, add a check named "Larkspur alert pipeline", Period 1 minute, Grace time 3 minutes, email integration to the alert address. Copy its ping URL (`https://hc-ping.com/<uuid>`), then reseal the configuration (next section). Keep the URL out of Git: anyone with it can send pings and hide an outage.

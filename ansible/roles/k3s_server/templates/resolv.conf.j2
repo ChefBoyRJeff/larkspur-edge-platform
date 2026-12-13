@@ -1,0 +1,5 @@
+# Managed by Ansible (larkspur-edge-platform). The kubelet's resolver file (k3s resolv-conf):
+# CoreDNS forwards every name outside the cluster to these servers (ADR-0015). No search domain.
+{% for server in k3s_upstream_dns %}
+nameserver {{ server }}
+{% endfor %}
