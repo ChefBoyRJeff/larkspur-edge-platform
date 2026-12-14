@@ -22,6 +22,9 @@ spec:
   # No PodDisruptionBudget: draining the primary's node fails over to the replica (a few
   # seconds of reconnects) instead of blocking the drain (patch-nodes runbook).
   enablePDB: false
+  # Wait at most 30 s for clients to disconnect before a fast shutdown. With the 180 s default, the
+  # 12-14-2026 failover left dev without a primary for 3 minutes (ADR-0016).
+  smartShutdownTimeout: 30
   # Rebuilt from its Azure backups in the database-loss drill (11-27-2026). Bootstrap applies only
   # when the cluster is created; the original was created with initdb (database and owner larkspur).
   bootstrap:

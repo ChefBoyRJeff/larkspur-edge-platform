@@ -19,6 +19,7 @@ Each record explains one decision: the context, what was decided, the alternativ
 | [0013](0013-entra-identity.md) | Entra ID: Connect Sync (password hash sync, one OU) on lark-sync01 after Cloud Sync failed to register; OIDC sign-in with PKCE for Larkspur Track, roles from AD group IDs, password sign-in kept | 11-29-2026 |
 | [0014](0014-queue-receiver.md) | Queue receiver: Azure Functions Flex Consumption (Python 3.14, managed identity only) reads both queues; one row per event_id in Table storage, latest shipment state with ETag checks; bad messages kept in poison queues | 11-30-2026 |
 | [0015](0015-cluster-upstream-dns.md) | Cluster DNS: the k3s servers' kubelet uses its own resolver file (`resolv-conf`) listing Quad9, so CoreDNS no longer forwards to the home gateway | 12-13-2026 |
+| [0016](0016-database-isolation-check.md) | Database instances may reach each other on 8000 (CloudNativePG's primary isolation check) and shut down within 30 s; dev first, prod after a clean snapshot | 12-14-2026 |
 
 Later changes that came out of the Operations drills (Argo CD retries with the latest commit, the image tag check in CI, two Alertmanagers, Traefik retries) are recorded in `docs/plan.md`, "Decisions", and in the runbooks they affect. The Phase 2 node-loss drills are recorded in ADR-0010.
 
