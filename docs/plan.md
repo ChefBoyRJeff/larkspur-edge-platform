@@ -112,6 +112,7 @@ Work is named for what it does; there are no numbered modules from here on.
 | High availability | Phase 2, Module 1 | Three k3s servers with embedded etcd, kube-vip API address, two database instances, operator, backup plugin, Alertmanager and page checks on two nodes, alerts that survive a node loss, dead man's switch (ADR-0010) |
 | Site DNS | Phase 2, Module 1 | Pi-hole on lark-dns-01 configured by Ansible; the admin PC reaches it through an NRPT rule (ADR-0011) |
 | Cluster upstream DNS | Operations | CoreDNS forwards to Quad9 through a k3s resolver file set by Ansible, not the gateway's DHCP DNS (ADR-0015) |
+| Database failover at snapshot time | Operations | Instances may reach each other on 8000 so the isolation check sees its peer; `smartShutdownTimeout` 30 s (ADR-0016) |
 | Sync target, delivery guarantee and credentials | Integration | Transactional outbox and one sync worker per environment; Azure Storage Queue (one per environment, messages never expire); at-least-once, deduplicated by event_id; send-only SAS per queue (ADR-0009) |
 
 ## 9. Working agreement
