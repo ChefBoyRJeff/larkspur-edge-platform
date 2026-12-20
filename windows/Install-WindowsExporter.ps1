@@ -7,7 +7,7 @@ lark-sync01 are reached over PowerShell Direct, so -Credential is needed for the
 For each server: download the MSI once on lark-hv01 and check its SHA-256 against the release; copy it
 into the VM and check it again; uninstall any installed windows_exporter; install it silently with
 that server's collectors and service filter (no installer firewall exception); create the firewall
-rule "Larkspur-windows-exporter-9182" (TCP 9182 inbound, Domain profile, from 192.168.1.199-201);
+rule "Larkspur-windows-exporter-9182" (TCP 9182 inbound, Domain and Private profiles, from 192.168.1.199-201);
 then print the service, its command line, /health and a summary of /metrics.
 
 -Uninstall removes the exporter and the firewall rule instead.
@@ -68,9 +68,11 @@ $work = {
     if ($proc.ExitCode -ne 0) { throw "install failed on $me; see $log" }
     Start-Sleep -Seconds 5
 
+    # Domain and Private: lark-hv01 starts before its only domain controller (the lark-dc01 VM), so after a cold
+    # boot Windows can label its network Private, and a Domain-only rule then stays off (12-20-2026).
     Remove-NetFirewallRule -Name 'Larkspur-windows-exporter-9182' -ErrorAction SilentlyContinue
     New-NetFirewallRule -Name 'Larkspur-windows-exporter-9182' -DisplayName 'Larkspur: windows_exporter from the k3s nodes' `
-        -Group 'Larkspur' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9182 -Profile Domain `
+        -Group 'Larkspur' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9182 -Profile Domain, Private `
         -RemoteAddress 192.168.1.199, 192.168.1.200, 192.168.1.201 | Out-Null
 
     $svc = Get-CimInstance Win32_Service -Filter "Name='windows_exporter'"
