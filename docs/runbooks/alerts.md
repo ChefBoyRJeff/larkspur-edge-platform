@@ -251,10 +251,13 @@ Prometheus scrapes the windows_exporter on lark-hv01 (192.168.1.51), lark-dc01 (
 **Check** (Remote Desktop to lark-hv01, PowerShell as administrator, `$domCred` set):
 ```powershell
 Get-VM lark-dc01, lark-sync01 | Format-Table Name, State, Uptime
-Invoke-Command -VMName lark-sync01 -Credential $domCred { Get-Service windows_exporter; Get-NetFirewallRule -Name Larkspur-windows-exporter-9182 | Format-Table Name, Enabled }
+Invoke-Command -VMName lark-sync01 -Credential $domCred { Get-Service windows_exporter; Get-NetFirewallRule -Name Larkspur-windows-exporter-9182 | Format-Table Name, Enabled, Profile }
+# lark-hv01 itself:
+Get-Service windows_exporter; Get-NetConnectionProfile | Format-Table InterfaceAlias, NetworkCategory
+Get-NetFirewallRule -Name Larkspur-windows-exporter-9182 | Format-Table Name, Enabled, Profile
 ```
 If Remote Desktop to lark-hv01 fails too, lark-hv01 itself is down: check its power and network. Planned work on lark-dc01: silence first (`docs/runbooks/active-directory.md#planned-downtime-of-lark-dc01`).
-**Fix:** a stopped VM → `Start-VM`; only the exporter stopped → `Start-Service windows_exporter` on that server, and look in the System event log for why it stopped; a missing rule → run `windows/Install-WindowsExporter.ps1` again for that server. Drill: `platform/drills/windows-exporter-drill.ps1`.
+**Fix:** a stopped VM → `Start-VM`; only the exporter stopped → `Start-Service windows_exporter` on that server, and look in the System event log for why it stopped; a missing rule → run `windows/Install-WindowsExporter.ps1` again for that server; the exporter running but the network `Private` and the rule `Domain` only → `Set-NetFirewallRule -Name Larkspur-windows-exporter-9182 -Profile Domain, Private` (lark-hv01 starts before lark-dc01, so after a cold boot it cannot find the domain and labels its network Private; seen 12-20-2026). Drill: `platform/drills/windows-exporter-drill.ps1`.
 
 ### WindowsServersMissing
 **Meaning:** fewer than 3 Windows servers have been Prometheus targets for 10 minutes, so `WindowsServerDown` cannot fire for the missing ones.
