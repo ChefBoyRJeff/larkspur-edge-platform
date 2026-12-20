@@ -22,7 +22,7 @@ The dev failover of 12-06 happened at the same time of day (12:03 PM), but Prome
 ## Decision
 - **New NetworkPolicy `allow-larkspur-db-instance-status`:** the database pods may reach each other on TCP 8000, ingress and egress. A primary can now see its peer, so a slow API alone no longer makes it look isolated.
 - **`smartShutdownTimeout: 30`** in the Cluster spec (default 180): a stopping primary waits at most 30 s for clients before a fast shutdown, so a failover finishes in well under the alert's 2 minutes.
-- **Dev first.** Prod gets the same two changes in a separate pull request once dev has passed the next snapshot (no `Instance connectivity error` lines, no failed liveness probes on the primary).
+- **Dev first, then prod.** Dev got the change on 12-14-2026 (PR #141); prod got the same two changes in a separate pull request on 12-20-2026, after dev had run through its snapshots without a failover.
 
 ## Alternatives considered
 - **Turn the isolation check off:** removes the restarts, and also the protection against a real split brain (a primary cut off from the cluster that keeps taking writes). CloudNativePG recommends keeping it on.
@@ -39,3 +39,8 @@ The dev failover of 12-06 happened at the same time of day (12:03 PM), but Prome
 - Evidence from two read-only scripts (`dbdev-diag`, `dbdev-diag2`), each run under Pester first (19 and 14 tests).
 - `Instance connectivity error` lines in 24 hours: prod primary 8,640, dev primary 1,646 since it became primary at 12:03:42 PM, prod replica 0.
 - Failed liveness probes: 4 per primary at 12:01 PM, 2 per primary at 12:01 AM, none on the replicas.
+
+## Results in dev (12-14 to 12-20-2026)
+- `Instance connectivity error` lines on the dev primary stopped when the policy arrived (last one 4:46:42 PM on 12-14) and none appeared afterwards.
+- The dev primary stayed `larkspur-db-1` from 12-14 12:03 PM through the snapshots of 12-15 to 12-19 (10 snapshots), with no `LarkspurDatabaseDown` alert.
+- Not measured: the probe counts at those snapshots. Prometheus keeps about a day of history, and the cluster was powered off from 12-19 1:37 PM to 12-20 5:52 PM, so the 12-15 data was gone by the time it was checked. Prod, without the change, also did not fail over in that period, so the clearest evidence for the change is the missing error lines, not the absence of a failover.

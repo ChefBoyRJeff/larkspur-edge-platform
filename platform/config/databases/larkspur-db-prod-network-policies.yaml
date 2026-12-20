@@ -58,6 +58,39 @@ spec:
         - protocol: TCP
           port: 5432
 ---
+# Each instance asks the other for its status on 8000: since CloudNativePG 1.27 a primary's liveness
+# probe fails if it can reach neither the Kubernetes API nor another instance, and the kubelet then
+# restarts it. Without this rule a slow API (the k3s etcd snapshots at 00:00 and 12:00) was enough to
+# restart the primary and fail over (ADR-0016).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-larkspur-db-instance-status
+  namespace: larkspur-prod
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: larkspur-db
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: larkspur-db
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: larkspur-db
+      ports:
+        - protocol: TCP
+          port: 8000
+---
 # Only Larkspur Track pods (app and migration job) may connect to PostgreSQL.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
