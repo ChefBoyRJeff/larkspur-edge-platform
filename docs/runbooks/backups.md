@@ -22,6 +22,14 @@ kubectl exec -n larkspur-dev $pod -c postgres -- psql -U postgres -tAc "select a
 ```
 In Grafana or Prometheus, `time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp` is the age of the newest base backup in seconds.
 
+**A backup stuck at `started`** (prod, 12-20-2026, after a cold start): the instance finished the backup but could not record it because the API server was not ready yet (`Can't set backup status as completed` and `apiserver not ready` in the postgres container's log). The Backup then stays `started` with no `startedAt`, and the operator skips every later scheduled backup for that cluster (`The system is already taking a backup for this ScheduledBackup` in the cloudnative-pg log). `LarkspurBackupTooOld` reads Azure, so it fires only a day later, when the skipped backup leaves Azure's newest one too old. Check what Azure holds:
+```powershell
+kubectl get objectstores.barmancloud.cnpg.io larkspur-db-backup -n larkspur-prod -o jsonpath='{.status.serverRecoveryWindow}'
+```
+If `lastSuccessfulBackupTime` matches the stuck backup, delete the Backup (`kubectl delete backups.postgresql.cnpg.io <name> -n larkspur-prod`): it removes only the Kubernetes record, and the files in Azure stay (checked 12-20-2026). The next scheduled backup then runs.
+
+`lastCheckTime` on the ScheduledBackup changes only when a backup is created, not on every check (12-21-2026); `nextScheduleTime` shows that the schedule is live.
+
 What is in Azure (the account key stays in memory; the command lines carry no token):
 ```powershell
 $acct = az storage account list -g rg-lark-edge-backup --query '[0].name' -o tsv
